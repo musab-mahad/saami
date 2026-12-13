@@ -12,6 +12,9 @@
                 <field name="partner_id" optional="show"/>
                 <field name="application_id" optional="hide"/>
                 <field name="transaction_type" widget="badge"/>
+                <field name="contribution_category" widget="badge" optional="show" decoration-info="contribution_category == 'for_profit'" decoration-warning="contribution_category == 'for_charity'"/>
+                <field name="entry_kind" optional="show"/>
+                <field name="effective_date" optional="show"/>
                 <field name="payment_method"/>
                 <field name="external_reference"/>
                 <field name="amount" widget="monetary" sum="Total Amount" width="150px"/>
@@ -45,10 +48,15 @@
                             <field name="application_id" readonly="state == 'paid'"/>
                             <field name="partner_id" readonly="1"/>
                             <field name="transaction_type" readonly="state == 'paid'"/>
+                            <field name="contribution_category" readonly="state == 'paid'" invisible="transaction_type == 'registration_fee'"/>
+                            <field name="entry_kind" readonly="state == 'paid'" invisible="transaction_type == 'registration_fee'"/>
                             <field name="tracker_id" readonly="state == 'paid'"/>
+                            <field name="related_transaction_id" readonly="state == 'paid'" invisible="not related_transaction_id"/>
+                            <field name="reason" readonly="state == 'paid'"/>
                         </group>
                         <group string="Payment Details">
                             <field name="date" readonly="state == 'paid'"/>
+                            <field name="effective_date" readonly="state == 'paid'" invisible="transaction_type == 'registration_fee'"/>
                             <field name="amount" widget="monetary" readonly="state == 'paid'"/>
                             <field name="processing_fee_percentage" readonly="1"/>
                             <field name="processing_fee_amount" widget="monetary" readonly="1"/>
@@ -87,9 +95,16 @@
                 <filter name="filter_paid" string="Paid" domain="[('state', '=', 'paid')]"/>
                 <filter name="filter_pending" string="Pending" domain="[('state', '=', 'pending')]"/>
                 <separator/>
+                <filter name="filter_for_profit" string="For Profit" domain="[('contribution_category', '=', 'for_profit')]"/>
+                <filter name="filter_for_charity" string="For Charity" domain="[('contribution_category', '=', 'for_charity')]"/>
+                <filter name="filter_withdrawal" string="Withdrawals" domain="[('entry_kind', '=', 'withdrawal')]"/>
+                <separator/>
                 <group expand="0" string="Group By">
                     <filter name="group_by_date" string="Date" context="{'group_by': 'date:month'}"/>
+                    <filter name="group_by_effective_date" string="Effective Date" context="{'group_by': 'effective_date:month'}"/>
                     <filter name="group_by_member" string="Member" context="{'group_by': 'member_id'}"/>
+                    <filter name="group_by_category" string="Category" context="{'group_by': 'contribution_category'}"/>
+                    <filter name="group_by_entry_kind" string="Entry Kind" context="{'group_by': 'entry_kind'}"/>
                     <filter name="group_by_type" string="Type" context="{'group_by': 'transaction_type'}"/>
                     <filter name="group_by_state" string="Status" context="{'group_by': 'state'}"/>
                 </group>
@@ -103,6 +118,15 @@
         <field name="res_model">saami.contribution.transaction</field>
         <field name="view_mode">list,form</field>
         <field name="context">{'search_default_filter_paid': 1}</field>
+    </record>
+
+    <!-- Action: Charity Contributions -->
+    <record id="action_saami_charity_contributions" model="ir.actions.act_window">
+        <field name="name">Charity Contributions</field>
+        <field name="res_model">saami.contribution.transaction</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('contribution_category', '=', 'for_charity')]</field>
+        <field name="context">{'default_contribution_category': 'for_charity', 'search_default_filter_paid': 1}</field>
     </record>
 
     <!-- Inherit Payment Transaction Form to show Saami Processing Fee -->

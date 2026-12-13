@@ -12,7 +12,9 @@
                 <field name="email"/>
                 <field name="district_id"/>
                 <field name="state_id"/>
-                <field name="total_contributions" widget="monetary" sum="Total Contributions" width="150px"/>
+                <field name="total_contributions" widget="monetary" sum="Total Contributions" width="150px" optional="hide"/>
+                <field name="for_profit_capital" widget="monetary" sum="Total For-Profit Capital" width="150px"/>
+                <field name="charity_contributions_total" widget="monetary" sum="Total Charity" width="140px" optional="show"/>
                 <field name="currency_id" column_invisible="True"/>
                 <field name="state" widget="badge" decoration-success="state == 'active'" decoration-warning="state == 'suspended'"/>
             </list>
@@ -111,6 +113,8 @@
                             <group>
                                 <group string="Contributions">
                                     <field name="currency_id" invisible="1"/>
+                                    <field name="for_profit_capital" widget="monetary"/>
+                                    <field name="charity_contributions_total" widget="monetary"/>
                                     <field name="total_contributions" widget="monetary"/>
                                 </group>
                                 <group string="Linked Records">

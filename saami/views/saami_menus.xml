@@ -53,6 +53,13 @@
               action="action_saami_contribution_transaction"
               sequence="20"/>
 
+    <!-- Charity Contributions Menu (under Contributions) -->
+    <menuitem id="menu_saami_charity_contributions"
+              name="Charity Contributions"
+              parent="menu_saami_contributions"
+              action="action_saami_charity_contributions"
+              sequence="30"/>
+
     <!-- Configuration Submenu -->
     <menuitem id="menu_saami_configuration"
               name="Configuration"
