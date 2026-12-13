@@ -40,5 +40,25 @@
             <field name="description">Cooperative Member Monthly Contribution</field>
             <field name="is_active" eval="True"/>
         </record>
+
+        <!-- Charity Contribution Product (Type: Service) -->
+        <record id="product_saami_charity_contribution" model="product.product">
+            <field name="name">Charity Contribution</field>
+            <field name="type">service</field>
+            <field name="lst_price">0.00</field>
+            <field name="sale_ok" eval="True"/>
+            <field name="purchase_ok" eval="False"/>
+            <field name="categ_id" ref="product.product_category_all"/>
+        </record>
+
+        <!-- Default Saami Product: Charity Contribution -->
+        <record id="saami_product_charity" model="saami.product">
+            <field name="product_id" ref="product_saami_charity_contribution"/>
+            <field name="purpose">charity</field>
+            <field name="amount">0.00</field>
+            <field name="currency_id" ref="base.USD"/>
+            <field name="description">Cooperative Member Charity Contribution</field>
+            <field name="is_active" eval="True"/>
+        </record>
     </data>
 </odoo>

@@ -18,7 +18,8 @@ class SaamiProduct(models.Model):
     )
     purpose = fields.Selection([
         ('registration', 'Registration Fee'),
-        ('contribution', 'Monthly Contribution'),
+        ('contribution', 'Monthly Contribution (For Profit)'),
+        ('charity', 'Charity Contribution'),
     ], string='Purpose', required=True)
 
     amount = fields.Monetary(string='Amount', required=True, currency_field='currency_id')

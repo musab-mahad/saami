@@ -30,6 +30,26 @@
                             </div>
                         </setting>
                     </block>
+                    <block title="Ownership Cap Policy" id="saami_ownership_cap_settings">
+                        <setting string="Fixed Max Member Capital" help="Fixed maximum For-Profit share capital a single member can hold. The system automatically uses whichever limit is higher between this amount and the percentage limit.">
+                            <field name="saami_cap_fixed_amount" class="oe_inline"/>
+                        </setting>
+                        <setting string="Max Ownership Percentage (%)" help="Maximum percentage of total cooperative For-Profit capital a single member can own (e.g., 5.0 for 5%).">
+                            <field name="saami_cap_percentage" class="oe_inline"/>
+                            <span class="ms-1">%</span>
+                        </setting>
+                    </block>
+                    <block title="Profit Distribution Accounting" id="saami_profit_accounting_settings">
+                        <setting string="Profit Distribution Equity Account" help="Equity / Retained Earnings account debited when profit distribution is allocated.">
+                            <field name="saami_profit_equity_account_id" options="{'no_create': True}"/>
+                        </setting>
+                        <setting string="Member Profits Payable Account" help="Current liability account credited on allocation and cleared when members are paid out or reinvest.">
+                            <field name="saami_profit_payable_account_id" options="{'no_create': True}"/>
+                        </setting>
+                        <setting string="Profit Distribution Journal" help="Miscellaneous journal used to post profit allocation journal entries.">
+                            <field name="saami_profit_journal_id" options="{'no_create': True}"/>
+                        </setting>
+                    </block>
                 </app>
             </xpath>
         </field>
