@@ -111,6 +111,30 @@ class SaamiMember(models.Model):
         copy=False,
         help="Total For-Charity contributions from paid ledger transactions (excluded from share capital and ownership cap).",
     )
+    profit_line_ids = fields.One2many(
+        'saami.profit.distribution.line',
+        'member_id',
+        string='Profit Allocations',
+    )
+    total_profit_earned = fields.Monetary(
+        string='Total Profit Earned',
+        currency_field='currency_id',
+        readonly=True,
+        copy=False,
+        help="Cumulative profit allocated to this member across posted profit distributions.",
+    )
+    total_profit_paid = fields.Monetary(
+        string='Total Profit Paid / Reinvested',
+        currency_field='currency_id',
+        readonly=True,
+        copy=False,
+    )
+    profit_balance_unpaid = fields.Monetary(
+        string='Unpaid Profit Balance',
+        currency_field='currency_id',
+        compute='_compute_profit_balance_unpaid',
+        store=True,
+    )
     invoice_count = fields.Integer(string='Invoices Count', compute='_compute_invoice_count')
     currency_id = fields.Many2one(
         'res.currency',
@@ -190,6 +214,34 @@ class SaamiMember(models.Model):
             rec.sudo().write({
                 'for_profit_capital': vals['for_profit'],
                 'charity_contributions_total': vals['for_charity'],
+            })
+
+    @api.depends('total_profit_earned', 'total_profit_paid')
+    def _compute_profit_balance_unpaid(self):
+        for rec in self:
+            rec.profit_balance_unpaid = round((rec.total_profit_earned or 0.0) - (rec.total_profit_paid or 0.0), 2)
+
+    def _recompute_profit_totals(self):
+        """Recompute total_profit_earned and total_profit_paid via a single SQL _read_group."""
+        if not self:
+            return
+        grouped = self.env['saami.profit.distribution.line'].sudo()._read_group(
+            domain=[
+                ('member_id', 'in', self.ids),
+                ('distribution_id.state', '=', 'allocated'),
+            ],
+            groupby=['member_id'],
+            aggregates=['allocated_profit:sum', 'paid_amount:sum'],
+        )
+        totals = {mid: (0.0, 0.0) for mid in self.ids}
+        for member, earned, paid in grouped:
+            if member:
+                totals[member.id] = (float(earned or 0.0), float(paid or 0.0))
+        for rec in self:
+            earned, paid = totals.get(rec.id, (0.0, 0.0))
+            rec.sudo().write({
+                'total_profit_earned': round(earned, 2),
+                'total_profit_paid': round(paid, 2),
             })
 
     def _compute_invoice_count(self):

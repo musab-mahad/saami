@@ -13,3 +13,6 @@ access_saami_create_user_wizard_user,saami.create.user.wizard.user,model_saami_c
 access_saami_password_reset_user,saami.password.reset.user,model_saami_password_reset,base.group_user,1,1,1,1
 access_saami_reject_application_wizard_user,saami.reject.application.wizard.user,model_saami_reject_application_wizard,base.group_user,1,1,1,1
 access_saami_withdrawal_wizard_user,saami.withdrawal.wizard.user,model_saami_withdrawal_wizard,base.group_user,1,1,1,1
+access_saami_profit_distribution_user,saami.profit.distribution.user,model_saami_profit_distribution,base.group_user,1,1,1,1
+access_saami_profit_distribution_line_user,saami.profit.distribution.line.user,model_saami_profit_distribution_line,base.group_user,1,1,1,1
+access_saami_profit_distribution_line_portal,saami.profit.distribution.line.portal,model_saami_profit_distribution_line,base.group_portal,1,0,0,0
