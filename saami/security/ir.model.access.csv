@@ -17,3 +17,8 @@ access_saami_profit_distribution_user,saami.profit.distribution.user,model_saami
 access_saami_profit_distribution_line_user,saami.profit.distribution.line.user,model_saami_profit_distribution_line,base.group_user,1,1,1,1
 access_saami_profit_distribution_line_portal,saami.profit.distribution.line.portal,model_saami_profit_distribution_line,base.group_portal,1,0,0,0
 access_saami_profit_payout_wizard_user,saami.profit.payout.wizard.user,model_saami_profit_payout_wizard,base.group_user,1,1,1,1
+access_saami_profit_movement_user,saami.profit.movement.user,model_saami_profit_movement,base.group_user,1,1,1,1
+access_saami_profit_movement_portal,saami.profit.movement.portal,model_saami_profit_movement,base.group_portal,1,0,0,0
+access_saami_withdrawal_request_user,saami.withdrawal.request.user,model_saami_withdrawal_request,base.group_user,1,1,1,1
+access_saami_withdrawal_request_portal,saami.withdrawal.request.portal,model_saami_withdrawal_request,base.group_portal,1,0,0,0
+access_saami_withdrawal_reject_wizard_user,saami.withdrawal.reject.wizard.user,model_saami_withdrawal_reject_wizard,base.group_user,1,1,1,1

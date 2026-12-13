@@ -154,9 +154,6 @@ class SaamiProfitDistribution(models.Model):
                 vals['points'],
                 0.0,
                 0.0,
-                0.0,
-                0.0,
-                'unpaid',
                 uid,
                 uid,
             ))
@@ -166,12 +163,11 @@ class SaamiProfitDistribution(models.Model):
             INSERT INTO saami_profit_distribution_line (
                 distribution_id, member_id, partner_id, currency_id,
                 capital_at_close, points, share_percentage,
-                allocated_profit, paid_amount, remaining_amount,
-                payout_state, create_uid, write_uid, create_date, write_date
+                allocated_profit, create_uid, write_uid, create_date, write_date
             ) VALUES %s
         """
         from psycopg2.extras import execute_values
-        template = "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW())"
+        template = "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW())"
         for i in range(0, len(rows), batch_size):
             execute_values(self.env.cr, insert_sql, rows[i:i + batch_size], template=template)
 
@@ -198,13 +194,11 @@ class SaamiProfitDistribution(models.Model):
             SET
                 share_percentage = ROUND(((points / %s) * 100.0)::numeric, 4),
                 allocated_profit = ROUND(((points / %s) * %s)::numeric, 2),
-                remaining_amount = ROUND(((points / %s) * %s)::numeric, 2) - COALESCE(paid_amount, 0.0),
                 write_uid = %s,
                 write_date = NOW()
             WHERE distribution_id = %s
         """, (
             self.total_points,
-            self.total_points, self.total_profit,
             self.total_points, self.total_profit,
             self.env.uid,
             self.id,
@@ -220,16 +214,14 @@ class SaamiProfitDistribution(models.Model):
         if abs(diff) >= 0.01:
             self.env.cr.execute("""
                 UPDATE saami_profit_distribution_line
-                SET
-                    allocated_profit = allocated_profit + %s,
-                    remaining_amount = (allocated_profit + %s) - COALESCE(paid_amount, 0.0)
+                SET allocated_profit = allocated_profit + %s
                 WHERE id = (
                     SELECT id FROM saami_profit_distribution_line
                     WHERE distribution_id = %s
                     ORDER BY points DESC, id ASC
                     LIMIT 1
                 )
-            """, (diff, diff, self.id))
+            """, (diff, self.id))
 
         self.env['saami.profit.distribution.line'].invalidate_model()
         self._compute_summary_metrics()
@@ -313,29 +305,49 @@ class SaamiProfitDistribution(models.Model):
         })
         self.env.flush_all()
 
-        # Bulk-update total_profit_earned on all affected members in a single SQL pass
+        # Bulk-insert profit movements (credit each member's profit account) and update member balances in SQL
+        self.env.cr.execute("""
+            INSERT INTO saami_profit_movement (
+                member_id, partner_id, currency_id, date, movement_type,
+                amount, distribution_id, move_id, note,
+                create_uid, write_uid, create_date, write_date
+            )
+            SELECT
+                l.member_id, l.partner_id, l.currency_id, %s, 'allocation',
+                l.allocated_profit, %s, %s, %s,
+                %s, %s, NOW(), NOW()
+            FROM saami_profit_distribution_line l
+            WHERE l.distribution_id = %s AND l.allocated_profit != 0.0
+        """, (
+            self.allocation_date, self.id, move.id, label,
+            self.env.uid, self.env.uid, self.id,
+        ))
+
         self.env.cr.execute("""
             UPDATE saami_member m
             SET
                 total_profit_earned = COALESCE(agg.earned, 0.0),
-                total_profit_paid = COALESCE(agg.paid, 0.0),
-                profit_balance_unpaid = ROUND((COALESCE(agg.earned, 0.0) - COALESCE(agg.paid, 0.0))::numeric, 2)
+                total_profit_reinvested = COALESCE(agg.reinvested, 0.0),
+                total_profit_withdrawn = COALESCE(agg.withdrawn, 0.0),
+                profit_balance = ROUND((COALESCE(agg.earned, 0.0) - COALESCE(agg.reinvested, 0.0) - COALESCE(agg.withdrawn, 0.0))::numeric, 2)
             FROM (
                 SELECT
-                    l.member_id,
-                    SUM(l.allocated_profit) AS earned,
-                    SUM(l.paid_amount) AS paid
-                FROM saami_profit_distribution_line l
-                JOIN saami_profit_distribution d ON d.id = l.distribution_id
-                WHERE d.state = 'allocated'
-                  AND l.member_id IN (
-                      SELECT member_id FROM saami_profit_distribution_line WHERE distribution_id = %s
-                  )
-                GROUP BY l.member_id
+                    pm.member_id,
+                    SUM(CASE WHEN pm.movement_type = 'allocation' THEN pm.amount ELSE 0.0 END) AS earned,
+                    SUM(CASE WHEN pm.movement_type = 'reinvestment' THEN ABS(pm.amount) ELSE 0.0 END) AS reinvested,
+                    SUM(CASE WHEN pm.movement_type = 'withdrawal' THEN ABS(pm.amount) ELSE 0.0 END) AS withdrawn
+                FROM saami_profit_movement pm
+                WHERE pm.member_id IN (
+                    SELECT member_id FROM saami_profit_distribution_line WHERE distribution_id = %s
+                )
+                GROUP BY pm.member_id
             ) agg
             WHERE m.id = agg.member_id
         """, (self.id,))
-        self.env['saami.member'].invalidate_model(['total_profit_earned', 'total_profit_paid', 'profit_balance_unpaid'])
+        self.env['saami.profit.movement'].invalidate_model()
+        self.env['saami.member'].invalidate_model([
+            'total_profit_earned', 'total_profit_reinvested', 'total_profit_withdrawn', 'profit_balance',
+        ])
         return True
 
     def action_cancel(self):
@@ -409,51 +421,11 @@ class SaamiProfitDistributionLine(models.Model):
         currency_field='currency_id',
         readonly=True,
     )
-    paid_amount = fields.Monetary(
-        string='Paid / Reinvested Amount',
-        currency_field='currency_id',
-        default=0.0,
-        readonly=True,
-    )
-    remaining_amount = fields.Monetary(
-        string='Remaining Unpaid',
-        currency_field='currency_id',
-        compute='_compute_remaining_amount',
-        store=True,
-    )
-    payout_state = fields.Selection([
-        ('unpaid', 'Unpaid'),
-        ('paid', 'Paid'),
-        ('reinvested', 'Reinvested'),
-    ], string='Payout Status', default='unpaid', required=True, index=True)
-    payment_id = fields.Many2one(
-        'account.payment',
-        string='Payout Payment',
-        readonly=True,
-        copy=False,
-    )
-    reinvest_transaction_id = fields.Many2one(
-        'saami.contribution.transaction',
-        string='Reinvestment Transaction',
-        readonly=True,
-        copy=False,
-    )
-    reinvest_move_id = fields.Many2one(
-        'account.move',
-        string='Reinvestment Clearing JE',
-        readonly=True,
-        copy=False,
-    )
 
     _sql_constraints = [
         ('uniq_distribution_member', 'unique(distribution_id, member_id)',
          'A member can only appear once per profit distribution run!'),
     ]
-
-    @api.depends('allocated_profit', 'paid_amount')
-    def _compute_remaining_amount(self):
-        for rec in self:
-            rec.remaining_amount = round((rec.allocated_profit or 0.0) - (rec.paid_amount or 0.0), 2)
 
     def action_open_member(self):
         self.ensure_one()
@@ -465,99 +437,3 @@ class SaamiProfitDistributionLine(models.Model):
             'res_id': self.member_id.id,
             'target': 'current',
         }
-
-    def action_open_payout_wizard(self):
-        self.ensure_one()
-        if self.distribution_id.state != 'allocated':
-            raise UserError(_("Profit can only be paid out after the distribution is Allocated & Posted."))
-        if self.payout_state != 'unpaid' or self.remaining_amount <= 0.0:
-            raise UserError(_("This profit line has no unpaid balance remaining."))
-        return {
-            'name': _('Pay Out Member Profit'),
-            'type': 'ir.actions.act_window',
-            'res_model': 'saami.profit.payout.wizard',
-            'view_mode': 'form',
-            'target': 'new',
-            'context': {'default_line_id': self.id},
-        }
-
-    def action_reinvest_profit(self):
-        """Reinvest unpaid profit into member's For-Profit share capital (subject to ownership cap)."""
-        self.ensure_one()
-        if self.distribution_id.state != 'allocated':
-            raise UserError(_("Profit can only be reinvested after the distribution is Allocated & Posted."))
-        if self.payout_state != 'unpaid' or self.remaining_amount <= 0.0:
-            raise UserError(_("This profit line has no unpaid balance remaining."))
-
-        amount = round(float(self.remaining_amount), 2)
-        Tx = self.env['saami.contribution.transaction'].sudo()
-        Tx._validate_for_profit_cap(self.member_id, amount, lock=True)
-
-        _equity_acc, payable_acc, journal = self.distribution_id._get_accounting_config()
-        contrib_prod = self.env['saami.product'].sudo().search([
-            ('purpose', '=', 'contribution'),
-            ('is_active', '=', True),
-        ], limit=1)
-        if not contrib_prod or not contrib_prod.product_id:
-            raise UserError(_("No active Saami Product configured for purpose 'contribution'."))
-
-        capital_acc = (
-            contrib_prod.product_id.property_account_income_id
-            or contrib_prod.product_id.categ_id.property_account_income_categ_id
-        )
-        if not capital_acc:
-            raise UserError(_(
-                "No Income / Capital account configured on product '%s' or its category.",
-                contrib_prod.product_id.display_name,
-            ))
-
-        today = fields.Date.context_today(self)
-        label = f"Profit Reinvestment - {self.distribution_id.name} ({self.member_id.name})"
-        move = self.env['account.move'].sudo().create({
-            'move_type': 'entry',
-            'journal_id': journal.id,
-            'date': today,
-            'ref': label,
-            'line_ids': [
-                (0, 0, {
-                    'account_id': payable_acc.id,
-                    'partner_id': self.partner_id.id if self.partner_id else False,
-                    'name': label,
-                    'debit': amount,
-                    'credit': 0.0,
-                }),
-                (0, 0, {
-                    'account_id': capital_acc.id,
-                    'partner_id': self.partner_id.id if self.partner_id else False,
-                    'name': label,
-                    'debit': 0.0,
-                    'credit': amount,
-                }),
-            ],
-        })
-        move.action_post()
-
-        tx = Tx.create({
-            'member_id': self.member_id.id,
-            'partner_id': self.partner_id.id if self.partner_id else False,
-            'transaction_type': 'additional_capital',
-            'contribution_category': 'for_profit',
-            'entry_kind': 'deposit',
-            'date': today,
-            'amount': amount,
-            'total_charged': amount,
-            'currency_id': self.currency_id.id,
-            'payment_method': 'profit_reinvestment',
-            'external_reference': move.name,
-            'reason': label,
-            'state': 'paid',
-        })
-
-        self.write({
-            'paid_amount': self.allocated_profit,
-            'payout_state': 'reinvested',
-            'reinvest_transaction_id': tx.id,
-            'reinvest_move_id': move.id,
-        })
-        self.member_id._recompute_profit_totals()
-        return True

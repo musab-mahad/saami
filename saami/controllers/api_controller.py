@@ -822,17 +822,20 @@ class SaamiApiController(http.Controller):
         }, status=200)
 
     # -------------------------------------------------------------------------
-    # 6. MEMBER PROFIT DISTRIBUTION HISTORY
+    # 6. MEMBER PROFIT ACCOUNT & ALLOCATION HISTORY
     # -------------------------------------------------------------------------
     @http.route('/api/saami/profits', type='http', auth='none', methods=['GET', 'OPTIONS'], csrf=False)
     @require_jwt
     def get_profits(self, user):
         """
-        Return the logged-in member's cumulative profit summary and per-period allocations.
+        Return the logged-in member's profit account summary, per-period allocations,
+        and profit account movements.
         """
         member = request.env['saami.member'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
         if not member:
             return send_json({'code': 'NOT_FOUND', 'message': 'No member profile found for this account.'}, status=404)
+
+        balance, reserved, available = request.env['saami.withdrawal.request'].sudo()._get_available_profit_balance(member, lock=False)
 
         lines = request.env['saami.profit.distribution.line'].sudo().search([
             ('member_id', '=', member.id),
@@ -852,41 +855,47 @@ class SaamiApiController(http.Controller):
                 'points': round(float(line.points or 0.0), 4),
                 'share_percentage': round(float(line.share_percentage or 0.0), 4),
                 'allocated_profit': round(float(line.allocated_profit or 0.0), 2),
-                'paid_amount': round(float(line.paid_amount or 0.0), 2),
-                'remaining_amount': round(float(line.remaining_amount or 0.0), 2),
-                'payout_state': line.payout_state,
+            })
+
+        movements = []
+        for mv in request.env['saami.profit.movement'].sudo().search([('member_id', '=', member.id)], order='date desc, id desc'):
+            movements.append({
+                'id': mv.id,
+                'date': str(mv.date),
+                'movement_type': mv.movement_type,
+                'amount': round(float(mv.amount or 0.0), 2),
+                'note': mv.note or None,
             })
 
         return send_json({
             'code': 'SUCCESS',
             'member_number': member.name,
             'total_profit_earned': round(float(member.total_profit_earned or 0.0), 2),
-            'total_profit_paid': round(float(member.total_profit_paid or 0.0), 2),
-            'profit_balance_unpaid': round(float(member.profit_balance_unpaid or 0.0), 2),
+            'total_profit_reinvested': round(float(member.total_profit_reinvested or 0.0), 2),
+            'total_profit_withdrawn': round(float(member.total_profit_withdrawn or 0.0), 2),
+            'profit_balance': balance,
+            'reserved_for_withdrawal': reserved,
+            'available_balance': available,
             'currency': member.currency_id.symbol or member.currency_id.name,
             'count': len(profits),
             'profits': profits,
+            'movements': movements,
         }, status=200)
 
     # -------------------------------------------------------------------------
-    # 7. REINVEST ALLOCATED PROFIT INTO FOR-PROFIT CAPITAL
+    # 7. REINVEST PROFIT BALANCE INTO FOR-PROFIT CAPITAL
     # -------------------------------------------------------------------------
     @http.route('/api/saami/profits/reinvest', type='http', auth='none', methods=['POST', 'OPTIONS'], csrf=False)
     @require_jwt
     def reinvest_profit(self, user):
         """
-        Reinvest an unpaid allocated profit distribution line into the member's
-        For-Profit share capital (enforces ownership cap and creates accounting clearing JE).
+        Reinvest a chosen amount from the member's available profit balance into
+        For-Profit share capital (enforces ownership cap and effective 1st of next month).
         """
         data = get_json_body()
-        profit_line_id = data.get('profit_line_id')
-        if not profit_line_id:
-            return send_json({'code': 'VALIDATION_ERROR', 'message': 'profit_line_id is required.'}, status=400)
-
-        try:
-            profit_line_id = int(profit_line_id)
-        except (TypeError, ValueError):
-            return send_json({'code': 'VALIDATION_ERROR', 'message': 'profit_line_id must be a valid integer.'}, status=400)
+        amount = float(data.get('amount') or 0.0)
+        if amount <= 0.0:
+            return send_json({'code': 'VALIDATION_ERROR', 'message': 'Reinvestment amount must be greater than zero.'}, status=400)
 
         member = request.env['saami.member'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
         if not member:
@@ -894,16 +903,14 @@ class SaamiApiController(http.Controller):
         if member.state != 'active':
             return send_json({'code': 'FORBIDDEN', 'message': 'Only active members can reinvest profits.'}, status=403)
 
-        line = request.env['saami.profit.distribution.line'].sudo().browse(profit_line_id).exists()
-        if not line or line.member_id.id != member.id:
-            return send_json({'code': 'NOT_FOUND', 'message': 'Profit allocation line not found for this member.'}, status=404)
+        _bal, _res, available = request.env['saami.withdrawal.request'].sudo()._get_available_profit_balance(member, lock=True)
+        if round(amount, 2) > available:
+            return send_json({
+                'code': 'INSUFFICIENT_PROFIT_BALANCE',
+                'message': f"Requested amount ({amount:.2f}) exceeds your available profit balance ({available:.2f}).",
+                'available_balance': available,
+            }, status=400)
 
-        if line.distribution_id.state != 'allocated':
-            return send_json({'code': 'VALIDATION_ERROR', 'message': 'Profit distribution is not allocated yet.'}, status=400)
-        if line.payout_state != 'unpaid' or line.remaining_amount <= 0.0:
-            return send_json({'code': 'ALREADY_PAID', 'message': 'This profit allocation has already been paid or reinvested.'}, status=400)
-
-        amount = round(float(line.remaining_amount), 2)
         is_allowed, cap_status = request.env['saami.contribution.transaction'].sudo()._check_for_profit_cap(
             member, amount, lock=True
         )
@@ -921,33 +928,144 @@ class SaamiApiController(http.Controller):
             }, status=400)
 
         try:
-            line.action_reinvest_profit()
+            tx, _movement = member.action_reinvest_profit_amount(amount)
         except UserError as e:
             return send_json({'code': 'CONFIG_ERROR', 'message': str(e)}, status=500)
 
-        tx = line.reinvest_transaction_id
+        new_bal, new_res, new_avail = request.env['saami.withdrawal.request'].sudo()._get_available_profit_balance(member, lock=False)
         return send_json({
             'code': 'SUCCESS',
             'message': 'Profit reinvested into For-Profit capital successfully.',
-            'profit_line': {
-                'id': line.id,
-                'distribution_ref': line.distribution_id.name,
-                'allocated_profit': round(float(line.allocated_profit or 0.0), 2),
-                'paid_amount': round(float(line.paid_amount or 0.0), 2),
-                'remaining_amount': round(float(line.remaining_amount or 0.0), 2),
-                'payout_state': line.payout_state,
-            },
             'reinvestment_transaction': {
                 'id': tx.id,
                 'reference': tx.name,
                 'amount': round(float(tx.amount or 0.0), 2),
                 'date': str(tx.date),
                 'effective_date': str(tx.effective_date) if tx.effective_date else None,
-            } if tx else None,
+            },
             'member_summary': {
                 'for_profit_capital': round(float(member.for_profit_capital or 0.0), 2),
                 'total_profit_earned': round(float(member.total_profit_earned or 0.0), 2),
-                'total_profit_paid': round(float(member.total_profit_paid or 0.0), 2),
-                'profit_balance_unpaid': round(float(member.profit_balance_unpaid or 0.0), 2),
+                'total_profit_reinvested': round(float(member.total_profit_reinvested or 0.0), 2),
+                'total_profit_withdrawn': round(float(member.total_profit_withdrawn or 0.0), 2),
+                'profit_balance': new_bal,
+                'reserved_for_withdrawal': new_res,
+                'available_balance': new_avail,
             },
+        }, status=200)
+
+    # -------------------------------------------------------------------------
+    # 8. PROFIT WITHDRAWAL REQUESTS (SUBMIT, LIST, CANCEL)
+    # -------------------------------------------------------------------------
+    @http.route('/api/saami/profits/withdraw', type='http', auth='none', methods=['POST', 'OPTIONS'], csrf=False)
+    @require_jwt
+    def request_profit_withdrawal(self, user):
+        """Submit a profit withdrawal request against the member's available profit balance."""
+        data = get_json_body()
+        amount = float(data.get('amount') or 0.0)
+        payout_channel = (data.get('payout_channel') or '').strip()
+        payout_account = (data.get('payout_account') or '').strip()
+        note = (data.get('note') or '').strip()
+
+        if amount <= 0.0:
+            return send_json({'code': 'VALIDATION_ERROR', 'message': 'Withdrawal amount must be greater than zero.'}, status=400)
+        if not payout_channel or not payout_account:
+            return send_json({'code': 'VALIDATION_ERROR', 'message': 'payout_channel and payout_account are required.'}, status=400)
+
+        member = request.env['saami.member'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
+        if not member:
+            return send_json({'code': 'NOT_FOUND', 'message': 'No member profile found for this account.'}, status=404)
+        if member.state != 'active':
+            return send_json({'code': 'FORBIDDEN', 'message': 'Only active members can request profit withdrawals.'}, status=403)
+
+        Req = request.env['saami.withdrawal.request'].sudo()
+        _bal, _res, available = Req._get_available_profit_balance(member, lock=True)
+        if round(amount, 2) > available:
+            return send_json({
+                'code': 'INSUFFICIENT_PROFIT_BALANCE',
+                'message': f"Requested withdrawal ({amount:.2f}) exceeds available profit balance ({available:.2f}).",
+                'available_balance': available,
+            }, status=400)
+
+        req = Req.create({
+            'member_id': member.id,
+            'amount': round(amount, 2),
+            'payout_channel': payout_channel,
+            'payout_account': payout_account,
+            'note': note or False,
+            'state': 'pending',
+        })
+        req._trigger_email_async('saami.mail_template_withdrawal_received')
+
+        new_bal, new_res, new_avail = Req._get_available_profit_balance(member, lock=False)
+        return send_json({
+            'code': 'SUCCESS',
+            'message': 'Withdrawal request submitted and is pending review.',
+            'withdrawal_request': {
+                'id': req.id,
+                'reference': req.name,
+                'request_date': str(req.request_date),
+                'amount': round(float(req.amount or 0.0), 2),
+                'payout_channel': req.payout_channel,
+                'payout_account': req.payout_account,
+                'status': req.state,
+            },
+            'available_balance': new_avail,
+            'reserved_for_withdrawal': new_res,
+            'profit_balance': new_bal,
+        }, status=200)
+
+    @http.route('/api/saami/profits/withdrawals', type='http', auth='none', methods=['GET', 'OPTIONS'], csrf=False)
+    @require_jwt
+    def get_profit_withdrawals(self, user):
+        """List all profit withdrawal requests for the logged-in member."""
+        member = request.env['saami.member'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
+        if not member:
+            return send_json({'code': 'NOT_FOUND', 'message': 'No member profile found for this account.'}, status=404)
+
+        reqs = request.env['saami.withdrawal.request'].sudo().search([
+            ('member_id', '=', member.id),
+        ], order='request_date desc, id desc')
+
+        items = []
+        for r in reqs:
+            items.append({
+                'id': r.id,
+                'reference': r.name,
+                'request_date': str(r.request_date),
+                'amount': round(float(r.amount or 0.0), 2),
+                'payout_channel': r.payout_channel,
+                'payout_account': r.payout_account,
+                'note': r.note or None,
+                'status': r.state,
+                'rejection_reason': r.rejection_reason or None,
+                'paid_date': str(r.paid_date) if r.paid_date else None,
+            })
+
+        return send_json({
+            'code': 'SUCCESS',
+            'count': len(items),
+            'withdrawals': items,
+        }, status=200)
+
+    @http.route('/api/saami/profits/withdraw/<int:req_id>/cancel', type='http', auth='none', methods=['POST', 'OPTIONS'], csrf=False)
+    @require_jwt
+    def cancel_profit_withdrawal(self, user, req_id):
+        """Cancel a pending profit withdrawal request."""
+        member = request.env['saami.member'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
+        if not member:
+            return send_json({'code': 'NOT_FOUND', 'message': 'No member profile found for this account.'}, status=404)
+
+        req = request.env['saami.withdrawal.request'].sudo().browse(req_id).exists()
+        if not req or req.member_id.id != member.id:
+            return send_json({'code': 'NOT_FOUND', 'message': 'Withdrawal request not found.'}, status=404)
+        if req.state != 'pending':
+            return send_json({'code': 'VALIDATION_ERROR', 'message': 'Only pending withdrawal requests can be cancelled.'}, status=400)
+
+        req.action_cancel()
+        return send_json({
+            'code': 'SUCCESS',
+            'message': 'Withdrawal request cancelled.',
+            'reference': req.name,
+            'status': req.state,
         }, status=200)

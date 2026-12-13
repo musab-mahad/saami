@@ -51,8 +51,8 @@
                         </button>
                         <button name="action_view_profit_allocations" type="object" class="oe_stat_button" icon="fa-line-chart">
                             <div class="o_stat_info">
-                                <span class="o_stat_text">Profit Allocations</span>
-                                <field name="total_profit_earned" widget="monetary" class="o_stat_value"/>
+                                <span class="o_stat_text">Profit Balance</span>
+                                <field name="profit_balance" widget="monetary" class="o_stat_value"/>
                             </div>
                         </button>
                         <button name="action_view_invoices" type="object" class="oe_stat_button" icon="fa-pencil-square-o">
@@ -130,8 +130,9 @@
                                     <field name="charity_contributions_total" widget="monetary"/>
                                     <field name="total_contributions" widget="monetary"/>
                                     <field name="total_profit_earned" widget="monetary"/>
-                                    <field name="total_profit_paid" widget="monetary"/>
-                                    <field name="profit_balance_unpaid" widget="monetary"/>
+                                    <field name="total_profit_reinvested" widget="monetary"/>
+                                    <field name="total_profit_withdrawn" widget="monetary"/>
+                                    <field name="profit_balance" widget="monetary"/>
                                 </group>
                                 <group string="Linked Records">
                                     <field name="partner_id" readonly="1"/>

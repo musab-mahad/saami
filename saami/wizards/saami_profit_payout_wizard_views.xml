@@ -4,9 +4,9 @@
         <field name="name">saami.profit.payout.wizard.form</field>
         <field name="model">saami.profit.payout.wizard</field>
         <field name="arch" type="xml">
-            <form string="Pay Out Member Profit">
+            <form string="Pay Profit Withdrawal">
                 <group>
-                    <field name="line_id" invisible="1"/>
+                    <field name="request_id" invisible="1"/>
                     <field name="currency_id" invisible="1"/>
                     <field name="member_id"/>
                     <field name="partner_id"/>
@@ -15,7 +15,7 @@
                     <field name="payment_date"/>
                 </group>
                 <footer>
-                    <button name="action_confirm_payout" string="Confirm Payout" type="object" class="btn-primary"/>
+                    <button name="action_confirm_payout" string="Confirm &amp; Post Payment" type="object" class="btn-primary"/>
                     <button string="Cancel" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>

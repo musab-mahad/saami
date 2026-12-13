@@ -292,6 +292,40 @@ class TestContributionsAndProfits(TransactionCase):
         self.assertAlmostEqual(sum(dist.move_id.line_ids.mapped('debit')), 1000.0, places=2)
         self.assertAlmostEqual(sum(dist.move_id.line_ids.mapped('credit')), 1000.0, places=2)
         self.assertAlmostEqual(self.member_a.total_profit_earned + self.member_b.total_profit_earned, 1000.0, places=2)
+        self.assertAlmostEqual(self.member_a.profit_balance + self.member_b.profit_balance, 1000.0, places=2)
+
+        # Reinvest $50 of Member A's profit balance
+        avail_a = self.member_a.profit_balance
+        self.assertGreater(avail_a, 50.0)
+        tx_reinv, _mv = self.member_a.action_reinvest_profit_amount(50.0)
+        self.assertEqual(tx_reinv.contribution_category, 'for_profit')
+        self.assertEqual(tx_reinv.entry_kind, 'deposit')
+        self.assertAlmostEqual(self.member_a.total_profit_reinvested, 50.0, places=2)
+        self.assertAlmostEqual(self.member_a.profit_balance, round(avail_a - 50.0, 2), places=2)
+
+        # Submit a withdrawal request for remaining balance of Member A
+        rem_a = self.member_a.profit_balance
+        req = self.env['saami.withdrawal.request'].sudo().create({
+            'member_id': self.member_a.id,
+            'amount': rem_a,
+            'payout_channel': 'WaafiPay',
+            'payout_account': '252610000001',
+        })
+        _b, reserved, available = self.env['saami.withdrawal.request'].sudo()._get_available_profit_balance(self.member_a)
+        self.assertAlmostEqual(reserved, rem_a, places=2)
+        self.assertEqual(available, 0.0)
+
+        req.action_approve()
+        self.assertEqual(req.state, 'approved')
+        bank_journal = self.env['account.journal'].search([('type', 'in', ('bank', 'cash'))], limit=1)
+        if bank_journal:
+            wiz = self.env['saami.profit.payout.wizard'].create({
+                'request_id': req.id,
+                'journal_id': bank_journal.id,
+            })
+            wiz.action_confirm_payout()
+            self.assertEqual(req.state, 'paid')
+            self.assertEqual(self.member_a.profit_balance, 0.0)
 
     def test_05_100k_scale_sql_benchmark(self):
         """Synthetic 100,000-row benchmark verifying FIFO points & cap queries complete rapidly."""

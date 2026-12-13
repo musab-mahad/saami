@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_saami_withdrawal_reject_wizard_form" model="ir.ui.view">
+        <field name="name">saami.withdrawal.reject.wizard.form</field>
+        <field name="model">saami.withdrawal.reject.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Reject Withdrawal Request">
+                <group>
+                    <field name="request_id" invisible="1"/>
+                    <field name="rejection_reason" placeholder="Explain why this withdrawal request is rejected..."/>
+                </group>
+                <footer>
+                    <button name="action_confirm_reject" string="Reject Request" type="object" class="btn-danger"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

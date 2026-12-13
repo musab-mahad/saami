@@ -170,5 +170,83 @@
                 </div>
             </field>
         </record>
+
+        <!-- 8. Withdrawal Request Received -->
+        <record id="mail_template_withdrawal_received" model="mail.template">
+            <field name="name">Saami: Withdrawal Request Received</field>
+            <field name="model_id" ref="saami.model_saami_withdrawal_request"/>
+            <field name="subject">Withdrawal Request Received - {{ object.name }}</field>
+            <field name="email_from">"{{ object.env.company.name or 'Saami' }}" &lt;{{ object.env['ir.mail_server'].sudo().search([], limit=1).smtp_user or object.env.company.partner_id.email }}&gt;</field>
+            <field name="reply_to">{{ object.env.company.partner_id.email or object.env['ir.mail_server'].sudo().search([], limit=1).smtp_user }}</field>
+            <field name="email_to">{{ object.member_id.email or (object.partner_id and object.partner_id.email) }}</field>
+            <field name="body_html" type="html">
+                <div>
+                    <p>Hello <t t-out="object.member_id.full_name or 'Member'"/>,</p>
+                    <p>We have received your profit withdrawal request <strong><t t-out="object.name"/></strong>:</p>
+                    <ul>
+                        <li><strong>Amount:</strong> <t t-out="object.currency_id.symbol or '$'"/><t t-out="'%.2f' % (object.amount or 0.0)"/></li>
+                        <li><strong>Channel:</strong> <t t-out="object.payout_channel"/></li>
+                        <li><strong>Destination:</strong> <t t-out="object.payout_account"/></li>
+                    </ul>
+                    <p>Our team will review it shortly and notify you once it is approved.</p>
+                    <p>Best regards,<br/><strong>The Saami Team</strong></p>
+                </div>
+            </field>
+        </record>
+
+        <!-- 9. Withdrawal Request Approved -->
+        <record id="mail_template_withdrawal_approved" model="mail.template">
+            <field name="name">Saami: Withdrawal Request Approved</field>
+            <field name="model_id" ref="saami.model_saami_withdrawal_request"/>
+            <field name="subject">Withdrawal Request Approved - {{ object.name }}</field>
+            <field name="email_from">"{{ object.env.company.name or 'Saami' }}" &lt;{{ object.env['ir.mail_server'].sudo().search([], limit=1).smtp_user or object.env.company.partner_id.email }}&gt;</field>
+            <field name="reply_to">{{ object.env.company.partner_id.email or object.env['ir.mail_server'].sudo().search([], limit=1).smtp_user }}</field>
+            <field name="email_to">{{ object.member_id.email or (object.partner_id and object.partner_id.email) }}</field>
+            <field name="body_html" type="html">
+                <div>
+                    <p>Hello <t t-out="object.member_id.full_name or 'Member'"/>,</p>
+                    <p>Your profit withdrawal request <strong><t t-out="object.name"/></strong> for <strong><t t-out="object.currency_id.symbol or '$'"/><t t-out="'%.2f' % (object.amount or 0.0)"/></strong> has been <strong>approved</strong> and is being processed for payout to <strong><t t-out="object.payout_account"/></strong> (<t t-out="object.payout_channel"/>).</p>
+                    <p>You will receive another confirmation once the payout is completed.</p>
+                    <p>Best regards,<br/><strong>The Saami Team</strong></p>
+                </div>
+            </field>
+        </record>
+
+        <!-- 10. Withdrawal Paid -->
+        <record id="mail_template_withdrawal_paid" model="mail.template">
+            <field name="name">Saami: Withdrawal Paid</field>
+            <field name="model_id" ref="saami.model_saami_withdrawal_request"/>
+            <field name="subject">Profit Withdrawal Paid - {{ object.name }}</field>
+            <field name="email_from">"{{ object.env.company.name or 'Saami' }}" &lt;{{ object.env['ir.mail_server'].sudo().search([], limit=1).smtp_user or object.env.company.partner_id.email }}&gt;</field>
+            <field name="reply_to">{{ object.env.company.partner_id.email or object.env['ir.mail_server'].sudo().search([], limit=1).smtp_user }}</field>
+            <field name="email_to">{{ object.member_id.email or (object.partner_id and object.partner_id.email) }}</field>
+            <field name="body_html" type="html">
+                <div>
+                    <p>Hello <t t-out="object.member_id.full_name or 'Member'"/>,</p>
+                    <p>Your profit withdrawal request <strong><t t-out="object.name"/></strong> for <strong><t t-out="object.currency_id.symbol or '$'"/><t t-out="'%.2f' % (object.amount or 0.0)"/></strong> has been <strong>paid</strong> to <strong><t t-out="object.payout_account"/></strong> (<t t-out="object.payout_channel"/>).</p>
+                    <p>Payment Reference: <strong><t t-out="object.payment_id.name or object.name"/></strong></p>
+                    <p>Best regards,<br/><strong>The Saami Team</strong></p>
+                </div>
+            </field>
+        </record>
+
+        <!-- 11. Withdrawal Request Rejected -->
+        <record id="mail_template_withdrawal_rejected" model="mail.template">
+            <field name="name">Saami: Withdrawal Request Rejected</field>
+            <field name="model_id" ref="saami.model_saami_withdrawal_request"/>
+            <field name="subject">Withdrawal Request Rejected - {{ object.name }}</field>
+            <field name="email_from">"{{ object.env.company.name or 'Saami' }}" &lt;{{ object.env['ir.mail_server'].sudo().search([], limit=1).smtp_user or object.env.company.partner_id.email }}&gt;</field>
+            <field name="reply_to">{{ object.env.company.partner_id.email or object.env['ir.mail_server'].sudo().search([], limit=1).smtp_user }}</field>
+            <field name="email_to">{{ object.member_id.email or (object.partner_id and object.partner_id.email) }}</field>
+            <field name="body_html" type="html">
+                <div>
+                    <p>Hello <t t-out="object.member_id.full_name or 'Member'"/>,</p>
+                    <p>Your profit withdrawal request <strong><t t-out="object.name"/></strong> for <strong><t t-out="object.currency_id.symbol or '$'"/><t t-out="'%.2f' % (object.amount or 0.0)"/></strong> was <strong>rejected</strong>.</p>
+                    <p><strong>Reason:</strong> <t t-out="object.rejection_reason or ''"/></p>
+                    <p>Your profit balance remains available in your Saami account.</p>
+                    <p>Best regards,<br/><strong>The Saami Team</strong></p>
+                </div>
+            </field>
+        </record>
     </data>
 </odoo>

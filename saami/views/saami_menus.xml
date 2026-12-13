@@ -60,12 +60,25 @@
               action="action_saami_contribution_transaction"
               sequence="30"/>
 
-    <!-- Profit Allocations Top-Level Menu -->
+    <!-- Profits Top-Level Menu -->
+    <menuitem id="menu_saami_profits"
+              name="Profits"
+              parent="menu_saami_root"
+              sequence="30"/>
+
+    <!-- Profit Allocations Submenu (under Profits) -->
     <menuitem id="menu_saami_profit_distribution"
               name="Profit Allocations"
-              parent="menu_saami_root"
+              parent="menu_saami_profits"
               action="action_saami_profit_distribution"
-              sequence="30"/>
+              sequence="10"/>
+
+    <!-- Withdrawal Requests Submenu (under Profits) -->
+    <menuitem id="menu_saami_withdrawal_request"
+              name="Withdrawal Requests"
+              parent="menu_saami_profits"
+              action="action_saami_withdrawal_request"
+              sequence="20"/>
 
     <!-- Configuration Submenu -->
     <menuitem id="menu_saami_configuration"

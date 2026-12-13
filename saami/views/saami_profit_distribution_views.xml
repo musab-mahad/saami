@@ -80,19 +80,6 @@
                                     <field name="points" sum="Total Points" width="130px"/>
                                     <field name="share_percentage" sum="Total Share %" width="110px"/>
                                     <field name="allocated_profit" widget="monetary" sum="Total Profit" width="140px"/>
-                                    <field name="paid_amount" widget="monetary" optional="show" width="160px"/>
-                                    <field name="remaining_amount" widget="monetary" optional="show" width="150px"/>
-                                    <field name="payout_state" widget="badge" width="120px"
-                                           decoration-warning="payout_state == 'unpaid'"
-                                           decoration-success="payout_state == 'paid'"
-                                           decoration-info="payout_state == 'reinvested'"/>
-                                    <button name="action_open_payout_wizard" type="object" string="Pay Out"
-                                            class="btn-primary btn-sm me-1"
-                                            invisible="parent.state != 'allocated' or payout_state != 'unpaid' or remaining_amount &lt;= 0"/>
-                                    <button name="action_reinvest_profit" type="object" string="Reinvest"
-                                            class="btn-secondary btn-sm"
-                                            invisible="parent.state != 'allocated' or payout_state != 'unpaid' or remaining_amount &lt;= 0"
-                                            confirm="Reinvest this member's profit into their For-Profit share capital?"/>
                                 </list>
                             </field>
                         </page>
@@ -115,12 +102,6 @@
                 <field name="points" width="120px"/>
                 <field name="share_percentage" width="110px"/>
                 <field name="allocated_profit" widget="monetary" sum="Total Profit" width="140px"/>
-                <field name="paid_amount" widget="monetary" sum="Total Paid" width="160px"/>
-                <field name="remaining_amount" widget="monetary" sum="Total Unpaid" width="150px"/>
-                <field name="payout_state" widget="badge" width="120px"
-                       decoration-warning="payout_state == 'unpaid'"
-                       decoration-success="payout_state == 'paid'"
-                       decoration-info="payout_state == 'reinvested'"/>
             </list>
         </field>
     </record>

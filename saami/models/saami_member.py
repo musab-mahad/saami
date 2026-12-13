@@ -116,6 +116,11 @@ class SaamiMember(models.Model):
         'member_id',
         string='Profit Allocations',
     )
+    profit_movement_ids = fields.One2many(
+        'saami.profit.movement',
+        'member_id',
+        string='Profit Account Ledger',
+    )
     total_profit_earned = fields.Monetary(
         string='Total Profit Earned',
         currency_field='currency_id',
@@ -123,17 +128,24 @@ class SaamiMember(models.Model):
         copy=False,
         help="Cumulative profit allocated to this member across posted profit distributions.",
     )
-    total_profit_paid = fields.Monetary(
-        string='Total Profit Paid / Reinvested',
+    total_profit_reinvested = fields.Monetary(
+        string='Total Profit Reinvested',
         currency_field='currency_id',
         readonly=True,
         copy=False,
     )
-    profit_balance_unpaid = fields.Monetary(
-        string='Unpaid Profit Balance',
+    total_profit_withdrawn = fields.Monetary(
+        string='Total Profit Withdrawn',
         currency_field='currency_id',
-        compute='_compute_profit_balance_unpaid',
-        store=True,
+        readonly=True,
+        copy=False,
+    )
+    profit_balance = fields.Monetary(
+        string='Available Profit Balance',
+        currency_field='currency_id',
+        readonly=True,
+        copy=False,
+        help="Available profit balance that the member can withdraw or reinvest.",
     )
     invoice_count = fields.Integer(string='Invoices Count', compute='_compute_invoice_count')
     currency_id = fields.Many2one(
@@ -216,33 +228,124 @@ class SaamiMember(models.Model):
                 'charity_contributions_total': vals['for_charity'],
             })
 
-    @api.depends('total_profit_earned', 'total_profit_paid')
-    def _compute_profit_balance_unpaid(self):
-        for rec in self:
-            rec.profit_balance_unpaid = round((rec.total_profit_earned or 0.0) - (rec.total_profit_paid or 0.0), 2)
-
     def _recompute_profit_totals(self):
-        """Recompute total_profit_earned and total_profit_paid via a single SQL _read_group."""
+        """Recompute profit earned, reinvested, withdrawn, and balance via a single SQL _read_group."""
         if not self:
             return
-        grouped = self.env['saami.profit.distribution.line'].sudo()._read_group(
-            domain=[
-                ('member_id', 'in', self.ids),
-                ('distribution_id.state', '=', 'allocated'),
-            ],
-            groupby=['member_id'],
-            aggregates=['allocated_profit:sum', 'paid_amount:sum'],
+        self.env.flush_all()
+        grouped = self.env['saami.profit.movement'].sudo()._read_group(
+            domain=[('member_id', 'in', self.ids)],
+            groupby=['member_id', 'movement_type'],
+            aggregates=['amount:sum'],
         )
-        totals = {mid: (0.0, 0.0) for mid in self.ids}
-        for member, earned, paid in grouped:
-            if member:
-                totals[member.id] = (float(earned or 0.0), float(paid or 0.0))
+        totals = {mid: {'allocation': 0.0, 'reinvestment': 0.0, 'withdrawal': 0.0} for mid in self.ids}
+        for member, mtype, amt in grouped:
+            if member and mtype in ('allocation', 'reinvestment', 'withdrawal'):
+                totals[member.id][mtype] = float(amt or 0.0)
         for rec in self:
-            earned, paid = totals.get(rec.id, (0.0, 0.0))
+            vals = totals.get(rec.id, {'allocation': 0.0, 'reinvestment': 0.0, 'withdrawal': 0.0})
+            earned = round(vals['allocation'], 2)
+            reinvested = round(abs(vals['reinvestment']), 2)
+            withdrawn = round(abs(vals['withdrawal']), 2)
+            balance = round(earned - reinvested - withdrawn, 2)
             rec.sudo().write({
-                'total_profit_earned': round(earned, 2),
-                'total_profit_paid': round(paid, 2),
+                'total_profit_earned': earned,
+                'total_profit_reinvested': reinvested,
+                'total_profit_withdrawn': withdrawn,
+                'profit_balance': balance,
             })
+
+    def action_reinvest_profit_amount(self, amount):
+        """
+        Reinvest a specified amount from this member's profit_balance into For-Profit capital.
+        Enforces available balance, ownership cap, clears Member Profits Payable, and appends ledger lines.
+        """
+        self.ensure_one()
+        amount = round(float(amount or 0.0), 2)
+        if amount <= 0.0:
+            raise UserError(_("Reinvestment amount must be greater than zero."))
+
+        _bal, _res, available = self.env['saami.withdrawal.request'].sudo()._get_available_profit_balance(self, lock=True)
+        if amount > available:
+            raise UserError(_(
+                "Requested reinvestment (%(amt).2f) exceeds available profit balance (%(avail).2f).",
+                amt=amount, avail=available,
+            ))
+
+        Tx = self.env['saami.contribution.transaction'].sudo()
+        Tx._validate_for_profit_cap(self, amount, lock=True)
+
+        _equity_acc, payable_acc, journal = self.env['saami.profit.distribution'].sudo()._get_accounting_config()
+        contrib_prod = self.env['saami.product'].sudo().search([
+            ('purpose', '=', 'contribution'),
+            ('is_active', '=', True),
+        ], limit=1)
+        if not contrib_prod or not contrib_prod.product_id:
+            raise UserError(_("No active Saami Product configured for purpose 'contribution'."))
+
+        capital_acc = (
+            contrib_prod.product_id.property_account_income_id
+            or contrib_prod.product_id.categ_id.property_account_income_categ_id
+        )
+        if not capital_acc:
+            raise UserError(_(
+                "No Income / Capital account configured on product '%s' or its category.",
+                contrib_prod.product_id.display_name,
+            ))
+
+        today = fields.Date.context_today(self)
+        label = f"Profit Reinvestment - {self.name}"
+        move = self.env['account.move'].sudo().create({
+            'move_type': 'entry',
+            'journal_id': journal.id,
+            'date': today,
+            'ref': label,
+            'line_ids': [
+                (0, 0, {
+                    'account_id': payable_acc.id,
+                    'partner_id': self.partner_id.id if self.partner_id else False,
+                    'name': label,
+                    'debit': amount,
+                    'credit': 0.0,
+                }),
+                (0, 0, {
+                    'account_id': capital_acc.id,
+                    'partner_id': self.partner_id.id if self.partner_id else False,
+                    'name': label,
+                    'debit': 0.0,
+                    'credit': amount,
+                }),
+            ],
+        })
+        move.action_post()
+
+        tx = Tx.create({
+            'member_id': self.id,
+            'partner_id': self.partner_id.id if self.partner_id else False,
+            'transaction_type': 'additional_capital',
+            'contribution_category': 'for_profit',
+            'entry_kind': 'deposit',
+            'date': today,
+            'amount': amount,
+            'total_charged': amount,
+            'currency_id': self.currency_id.id,
+            'payment_method': 'profit_reinvestment',
+            'external_reference': move.name,
+            'reason': label,
+            'state': 'paid',
+        })
+
+        movement = self.env['saami.profit.movement'].sudo().create({
+            'member_id': self.id,
+            'currency_id': self.currency_id.id,
+            'date': today,
+            'movement_type': 'reinvestment',
+            'amount': -amount,
+            'contribution_tx_id': tx.id,
+            'move_id': move.id,
+            'note': label,
+        })
+        return tx, movement
 
     def _compute_invoice_count(self):
         Move = self.env['account.move']

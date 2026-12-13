@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_saami_withdrawal_request_list" model="ir.ui.view">
+        <field name="name">saami.withdrawal.request.list</field>
+        <field name="model">saami.withdrawal.request</field>
+        <field name="arch" type="xml">
+            <list string="Withdrawal Requests">
+                <field name="currency_id" column_invisible="True"/>
+                <field name="name" width="150px"/>
+                <field name="request_date" width="130px"/>
+                <field name="member_id" width="180px"/>
+                <field name="payout_channel" width="140px"/>
+                <field name="payout_account" width="160px"/>
+                <field name="amount" widget="monetary" sum="Total Requested" width="140px"/>
+                <field name="state" widget="badge" width="140px"
+                       decoration-warning="state == 'pending'"
+                       decoration-info="state == 'approved'"
+                       decoration-success="state == 'paid'"
+                       decoration-danger="state == 'rejected'"
+                       decoration-muted="state == 'cancelled'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_saami_withdrawal_request_form" model="ir.ui.view">
+        <field name="name">saami.withdrawal.request.form</field>
+        <field name="model">saami.withdrawal.request</field>
+        <field name="arch" type="xml">
+            <form string="Profit Withdrawal Request">
+                <header>
+                    <button name="action_approve" type="object" string="Approve" class="btn-primary"
+                            invisible="state != 'pending'"/>
+                    <button name="action_open_pay_wizard" type="object" string="Pay &amp; Post" class="btn-primary"
+                            invisible="state != 'approved'"/>
+                    <button name="action_open_reject_wizard" type="object" string="Reject" class="btn-danger"
+                            invisible="state not in ('pending', 'approved')"/>
+                    <button name="action_cancel" type="object" string="Cancel"
+                            invisible="state != 'pending'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="pending,approved,paid"/>
+                </header>
+                <sheet>
+                    <field name="currency_id" invisible="1"/>
+                    <div class="oe_title">
+                        <label for="name" string="Request Reference"/>
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Member &amp; Amount">
+                            <field name="member_id" readonly="state != 'pending'"/>
+                            <field name="partner_id" readonly="1"/>
+                            <field name="request_date" readonly="state != 'pending'"/>
+                            <field name="amount" widget="monetary" readonly="state != 'pending'"/>
+                        </group>
+                        <group string="Payout Details">
+                            <field name="payout_channel" readonly="state != 'pending'"/>
+                            <field name="payout_account" readonly="state != 'pending'"/>
+                            <field name="note" readonly="state != 'pending'"/>
+                        </group>
+                    </group>
+                    <group string="Processing &amp; Accounting" invisible="state == 'pending'">
+                        <group>
+                            <field name="approved_by" readonly="1" invisible="not approved_by"/>
+                            <field name="approved_date" readonly="1" invisible="not approved_date"/>
+                            <field name="rejection_reason" readonly="1" invisible="state != 'rejected'"/>
+                        </group>
+                        <group>
+                            <field name="paid_date" readonly="1" invisible="not paid_date"/>
+                            <field name="payment_id" readonly="1" invisible="not payment_id"/>
+                            <field name="movement_id" readonly="1" invisible="not movement_id"/>
+                        </group>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_saami_withdrawal_request_search" model="ir.ui.view">
+        <field name="name">saami.withdrawal.request.search</field>
+        <field name="model">saami.withdrawal.request</field>
+        <field name="arch" type="xml">
+            <search string="Search Withdrawal Requests">
+                <field name="name" string="Reference"/>
+                <field name="member_id" string="Member"/>
+                <field name="payout_account" string="Payout Account"/>
+                <filter name="filter_pending" string="Pending Review" domain="[('state', '=', 'pending')]"/>
+                <filter name="filter_approved" string="Approved" domain="[('state', '=', 'approved')]"/>
+                <filter name="filter_paid" string="Paid" domain="[('state', '=', 'paid')]"/>
+                <filter name="filter_rejected" string="Rejected" domain="[('state', '=', 'rejected')]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_by_state" string="Status" context="{'group_by': 'state'}"/>
+                    <filter name="group_by_member" string="Member" context="{'group_by': 'member_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_saami_withdrawal_request" model="ir.actions.act_window">
+        <field name="name">Withdrawal Requests</field>
+        <field name="res_model">saami.withdrawal.request</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{}</field>
+    </record>
+</odoo>
