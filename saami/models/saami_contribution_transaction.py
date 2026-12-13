@@ -227,12 +227,18 @@ class SaamiContributionTransaction(models.Model):
 
     def write(self, vals):
         if IMMUTABLE_LEDGER_FIELDS.intersection(vals.keys()):
-            paid_recs = self.filtered(lambda r: r.state == 'paid')
-            if paid_recs:
-                raise UserError(_(
-                    "Paid ledger transactions are immutable and cannot be modified (%s). "
-                    "Create an adjustment or withdrawal line instead."
-                ) % ', '.join(paid_recs.mapped('name')))
+            linking_approved = (
+                self.env.context.get('saami_link_approved_member')
+                and set(vals.keys()) <= {'member_id', 'partner_id'}
+                and all(r.transaction_type == 'registration_fee' and not r.member_id for r in self)
+            )
+            if not linking_approved:
+                paid_recs = self.filtered(lambda r: r.state == 'paid')
+                if paid_recs:
+                    raise UserError(_(
+                        "Paid ledger transactions are immutable and cannot be modified (%s). "
+                        "Create an adjustment or withdrawal line instead."
+                    ) % ', '.join(paid_recs.mapped('name')))
         old_states = {r.id: r.state for r in self}
         res = super().write(vals)
         if 'state' in vals or 'amount' in vals or 'contribution_category' in vals or 'member_id' in vals:

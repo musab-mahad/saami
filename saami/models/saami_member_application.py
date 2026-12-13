@@ -446,7 +446,7 @@ class SaamiMemberApplication(models.Model):
                 ('application_id', '=', rec.id),
             ])
             if txs:
-                txs.write({
+                txs.with_context(saami_link_approved_member=True).write({
                     'member_id': member.id,
                     'partner_id': partner.id,
                 })
