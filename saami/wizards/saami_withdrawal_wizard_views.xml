@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_saami_withdrawal_wizard_form" model="ir.ui.view">
+        <field name="name">saami.withdrawal.wizard.form</field>
+        <field name="model">saami.withdrawal.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Record Capital Withdrawal">
+                <group>
+                    <field name="member_id"/>
+                    <field name="currency_id" invisible="1"/>
+                    <field name="available_capital" widget="monetary"/>
+                    <field name="amount" widget="monetary"/>
+                    <field name="date"/>
+                    <field name="reason" placeholder="e.g., Partial share capital withdrawal"/>
+                </group>
+                <footer>
+                    <button name="action_confirm_withdrawal" string="Confirm Withdrawal" type="object" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_saami_withdrawal_wizard" model="ir.actions.act_window">
+        <field name="name">Record Capital Withdrawal</field>
+        <field name="res_model">saami.withdrawal.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="context">{'default_member_id': active_id}</field>
+    </record>
+</odoo>

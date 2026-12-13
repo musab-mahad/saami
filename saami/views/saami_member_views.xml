@@ -29,6 +29,7 @@
             <form string="Cooperative Member" delete="false">
                 <header>
                     <button name="action_activate" string="Activate" type="object" class="oe_highlight" invisible="state == 'active'"/>
+                    <button name="%(action_saami_withdrawal_wizard)d" string="Record Withdrawal" type="action" class="btn-secondary" invisible="state != 'active' or for_profit_capital &lt;= 0"/>
                     <button name="action_suspend" string="Suspend" type="object" invisible="state != 'active'"/>
                     <field name="state" widget="statusbar" statusbar_visible="active,suspended"/>
                 </header>

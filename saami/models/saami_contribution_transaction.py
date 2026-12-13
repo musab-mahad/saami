@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
+from datetime import timedelta
 from dateutil.relativedelta import relativedelta
 
 
@@ -357,3 +358,108 @@ class SaamiContributionTransaction(models.Model):
                 remaining=status['max_allowed_additional'],
             ))
         return status
+
+    @api.model
+    def _compute_fifo_points_for_members(self, period_start, period_end, member_ids=None):
+        """
+        Compute day-weighted profit points and closing capital for members in [period_start, period_end]
+        using FIFO consumption of oldest active For-Profit deposit layers on withdrawals.
+
+        Rules:
+        - Deposits earn from max(effective_date, period_start) through period_end (inclusive).
+        - Withdrawals consume oldest active layers first (FIFO) and stop those funds from earning
+          on withdrawal.date (so they earn through withdrawal.date - 1 day).
+        - Single SQL scan over indexed ledger rows for 100k+ member scalability.
+        """
+        if not period_start or not period_end or period_end < period_start:
+            raise UserError(_("Invalid profit period: period_end must be on or after period_start."))
+
+        params = [period_end]
+        member_filter_sql = ""
+        if member_ids:
+            member_filter_sql = " AND member_id = ANY(%s)"
+            params.append(list(member_ids))
+
+        self.env.cr.execute(f"""
+            SELECT
+                member_id,
+                effective_date,
+                amount
+            FROM saami_contribution_transaction
+            WHERE state = 'paid'
+              AND contribution_category = 'for_profit'
+              AND member_id IS NOT NULL
+              AND effective_date IS NOT NULL
+              AND effective_date <= %s
+              {member_filter_sql}
+            ORDER BY member_id ASC, effective_date ASC, id ASC
+        """, params)
+
+        results = {}
+        current_member = None
+        layers = []
+        capital_at_close = 0.0
+
+        def _finalize_member(mid, member_layers, cap_close, pre_withdraw_points):
+            pts = pre_withdraw_points
+            for layer in member_layers:
+                rem = layer['remaining']
+                if rem <= 0.0:
+                    continue
+                active_start = max(layer['effective_date'], period_start)
+                if period_end >= active_start:
+                    days = (period_end - active_start).days + 1
+                    pts += rem * days
+            if pts > 0.0 or cap_close != 0.0:
+                results[mid] = {
+                    'points': round(pts, 4),
+                    'capital_at_close': round(cap_close, 2),
+                }
+
+        pre_withdraw_points = 0.0
+        layer_idx = 0
+
+        for mid, eff_date, amt in self.env.cr.fetchall():
+            amt = float(amt or 0.0)
+            if mid != current_member:
+                if current_member is not None:
+                    _finalize_member(current_member, layers, capital_at_close, pre_withdraw_points)
+                current_member = mid
+                layers = []
+                capital_at_close = 0.0
+                pre_withdraw_points = 0.0
+                layer_idx = 0
+
+            capital_at_close += amt
+            if amt > 0.0:
+                layers.append({'effective_date': eff_date, 'remaining': amt})
+            elif amt < 0.0:
+                to_consume = -amt
+                stop_day = eff_date - timedelta(days=1)
+                while to_consume > 1e-9 and layer_idx < len(layers):
+                    layer = layers[layer_idx]
+                    if layer['remaining'] <= 1e-9:
+                        layer_idx += 1
+                        continue
+                    consumed = min(layer['remaining'], to_consume)
+                    layer['remaining'] -= consumed
+                    to_consume -= consumed
+                    if eff_date > period_start:
+                        active_start = max(layer['effective_date'], period_start)
+                        active_end = min(stop_day, period_end)
+                        if active_end >= active_start:
+                            days = (active_end - active_start).days + 1
+                            pre_withdraw_points += consumed * days
+                    if layer['remaining'] <= 1e-9:
+                        layer_idx += 1
+
+        if current_member is not None:
+            _finalize_member(current_member, layers, capital_at_close, pre_withdraw_points)
+
+        return results
+
+    @api.model
+    def _compute_member_period_points(self, member_id, period_start, period_end):
+        """Return {'points': float, 'capital_at_close': float} for a single member."""
+        res = self._compute_fifo_points_for_members(period_start, period_end, member_ids=[member_id])
+        return res.get(member_id, {'points': 0.0, 'capital_at_close': 0.0})
