@@ -660,10 +660,10 @@ class SaamiAuthController(http.Controller):
                 'message': 'Both current_password and new_password are required.',
             }, status=400)
 
-        if len(new_password) < 4:
+        if len(new_password) < 8:
             return send_json({
                 'code': 'WEAK_PASSWORD',
-                'message': 'New password must be at least 4 characters long.',
+                'message': 'New password must be at least 8 characters long.',
             }, status=400)
 
         # Verify current password
@@ -860,13 +860,23 @@ class SaamiAuthController(http.Controller):
         }, status=200)
 
     # -------------------------------------------------------------------------
-    # PUBLIC AVATAR / PHOTO STREAMING ENDPOINTS (TAAKULO PATTERN)
+    # PROTECTED AVATAR / PHOTO / IDENTITY STREAMING ENDPOINTS
     # -------------------------------------------------------------------------
+    def _is_authorized_for_media(self, user, target_partner_id=None, app=None):
+        """Allow access only to authorized internal staff or the owning user/member."""
+        if user.has_group('base.group_user'):
+            return True
+        if target_partner_id and target_partner_id == user.partner_id.id:
+            return True
+        if app and app.user_id and app.user_id.id == user.id:
+            return True
+        return False
+
     @http.route('/api/saami/user/<int:partner_id>/avatar', type='http', auth='none', methods=['GET', 'OPTIONS'], csrf=False)
-    def get_user_avatar(self, partner_id, **kwargs):
-        preflight = handle_cors(['GET', 'OPTIONS'])
-        if preflight:
-            return preflight
+    @require_jwt
+    def get_user_avatar(self, user, partner_id, **kwargs):
+        if not self._is_authorized_for_media(user, target_partner_id=partner_id):
+            return send_json({'code': 'FORBIDDEN', 'message': 'You are not authorized to access this resource.'}, status=403)
 
         partner = request.env['res.partner'].sudo().search([('id', '=', partner_id)], limit=1)
         if not partner or not partner.image_1920:
@@ -877,14 +887,13 @@ class SaamiAuthController(http.Controller):
         ).get_response()
 
     @http.route('/api/saami/member/<int:member_id>/photo', type='http', auth='none', methods=['GET', 'OPTIONS'], csrf=False)
-    def get_member_photo(self, member_id, **kwargs):
-        preflight = handle_cors(['GET', 'OPTIONS'])
-        if preflight:
-            return preflight
-
+    @require_jwt
+    def get_member_photo(self, user, member_id, **kwargs):
         member = request.env['saami.member'].sudo().search([('id', '=', member_id)], limit=1)
         if not member:
             return request.not_found()
+        if not self._is_authorized_for_media(user, target_partner_id=member.partner_id.id if member.partner_id else None):
+            return send_json({'code': 'FORBIDDEN', 'message': 'You are not authorized to access this resource.'}, status=403)
 
         if member.photo:
             return request.env['ir.binary']._get_image_stream_from(member.sudo(), 'photo').get_response()
@@ -894,14 +903,13 @@ class SaamiAuthController(http.Controller):
         return request.not_found()
 
     @http.route('/api/saami/application/<int:app_id>/photo', type='http', auth='none', methods=['GET', 'OPTIONS'], csrf=False)
-    def get_application_photo(self, app_id, **kwargs):
-        preflight = handle_cors(['GET', 'OPTIONS'])
-        if preflight:
-            return preflight
-
+    @require_jwt
+    def get_application_photo(self, user, app_id, **kwargs):
         app = request.env['saami.member.application'].sudo().search([('id', '=', app_id)], limit=1)
         if not app:
             return request.not_found()
+        if not self._is_authorized_for_media(user, target_partner_id=app.partner_id.id if app.partner_id else None, app=app):
+            return send_json({'code': 'FORBIDDEN', 'message': 'You are not authorized to access this resource.'}, status=403)
 
         if app.photo:
             return request.env['ir.binary']._get_image_stream_from(app.sudo(), 'photo').get_response()
@@ -911,25 +919,23 @@ class SaamiAuthController(http.Controller):
         return request.not_found()
 
     @http.route('/api/saami/member/<int:member_id>/identity', type='http', auth='none', methods=['GET', 'OPTIONS'], csrf=False)
-    def get_member_identity(self, member_id, **kwargs):
-        preflight = handle_cors(['GET', 'OPTIONS'])
-        if preflight:
-            return preflight
-
+    @require_jwt
+    def get_member_identity(self, user, member_id, **kwargs):
         member = request.env['saami.member'].sudo().search([('id', '=', member_id)], limit=1)
         if not member or not member.identity_file:
             return request.not_found()
+        if not self._is_authorized_for_media(user, target_partner_id=member.partner_id.id if member.partner_id else None):
+            return send_json({'code': 'FORBIDDEN', 'message': 'You are not authorized to access this identity document.'}, status=403)
 
         return request.env['ir.binary']._get_stream_from(member.sudo(), 'identity_file').get_response()
 
     @http.route('/api/saami/application/<int:app_id>/identity', type='http', auth='none', methods=['GET', 'OPTIONS'], csrf=False)
-    def get_application_identity(self, app_id, **kwargs):
-        preflight = handle_cors(['GET', 'OPTIONS'])
-        if preflight:
-            return preflight
-
+    @require_jwt
+    def get_application_identity(self, user, app_id, **kwargs):
         app = request.env['saami.member.application'].sudo().search([('id', '=', app_id)], limit=1)
         if not app or not app.identity_file:
             return request.not_found()
+        if not self._is_authorized_for_media(user, target_partner_id=app.partner_id.id if app.partner_id else None, app=app):
+            return send_json({'code': 'FORBIDDEN', 'message': 'You are not authorized to access this identity document.'}, status=403)
 
         return request.env['ir.binary']._get_stream_from(app.sudo(), 'identity_file').get_response()
