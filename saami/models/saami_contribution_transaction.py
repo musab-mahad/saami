@@ -80,6 +80,7 @@ class SaamiContributionTransaction(models.Model):
         ('monthly_contribution', 'Monthly Capital Contribution'),
         ('registration_fee', 'Registration Fee'),
         ('additional_capital', 'Additional Capital Contribution'),
+        ('charity_contribution', 'Charity Contribution'),
     ], string='Transaction Type', default='monthly_contribution', required=True, tracking=True)
     contribution_category = fields.Selection([
         ('for_profit', 'For Profit'),

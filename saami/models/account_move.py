@@ -36,6 +36,8 @@ class AccountMove(models.Model):
                                 'partner_id': trk.member_id.partner_id.id,
                                 'tracker_id': trk.id,
                                 'transaction_type': 'monthly_contribution',
+                                'contribution_category': 'for_profit',
+                                'entry_kind': 'deposit',
                                 'date': move.invoice_date or fields.Date.today(),
                                 'amount': paid_amount,
                                 'currency_id': move.currency_id.id,
