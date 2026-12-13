@@ -804,3 +804,50 @@ class SaamiApiController(http.Controller):
             'currency': member.currency_id.symbol or member.currency_id.name,
             'trackers': tracker_list,
         }, status=200)
+
+    # -------------------------------------------------------------------------
+    # 6. MEMBER PROFIT DISTRIBUTION HISTORY
+    # -------------------------------------------------------------------------
+    @http.route('/api/saami/profits', type='http', auth='none', methods=['GET', 'OPTIONS'], csrf=False)
+    @require_jwt
+    def get_profits(self, user):
+        """
+        Return the logged-in member's cumulative profit summary and per-period allocations.
+        """
+        member = request.env['saami.member'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
+        if not member:
+            return send_json({'code': 'NOT_FOUND', 'message': 'No member profile found for this account.'}, status=404)
+
+        lines = request.env['saami.profit.distribution.line'].sudo().search([
+            ('member_id', '=', member.id),
+            ('distribution_id.state', '=', 'allocated'),
+        ], order='id desc')
+
+        profits = []
+        for line in lines:
+            dist = line.distribution_id
+            profits.append({
+                'id': line.id,
+                'distribution_ref': dist.name,
+                'period_start': str(dist.period_start),
+                'period_end': str(dist.period_end),
+                'allocation_date': str(dist.allocation_date),
+                'capital_at_close': round(float(line.capital_at_close or 0.0), 2),
+                'points': round(float(line.points or 0.0), 4),
+                'share_percentage': round(float(line.share_percentage or 0.0), 4),
+                'allocated_profit': round(float(line.allocated_profit or 0.0), 2),
+                'paid_amount': round(float(line.paid_amount or 0.0), 2),
+                'remaining_amount': round(float(line.remaining_amount or 0.0), 2),
+                'payout_state': line.payout_state,
+            })
+
+        return send_json({
+            'code': 'SUCCESS',
+            'member_number': member.name,
+            'total_profit_earned': round(float(member.total_profit_earned or 0.0), 2),
+            'total_profit_paid': round(float(member.total_profit_paid or 0.0), 2),
+            'profit_balance_unpaid': round(float(member.profit_balance_unpaid or 0.0), 2),
+            'currency': member.currency_id.symbol or member.currency_id.name,
+            'count': len(profits),
+            'profits': profits,
+        }, status=200)

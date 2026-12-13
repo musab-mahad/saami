@@ -27,8 +27,6 @@ class SaamiDashboardController(http.Controller):
 
         Member = env["saami.member"]
         Application = env["saami.member.application"]
-        Tracker = env["saami.contribution.tracker"]
-        Transaction = env["saami.contribution.transaction"]
 
         # Card 1: Active Members
         total_active_members = Member.search_count([("state", "=", "active")])
@@ -36,31 +34,48 @@ class SaamiDashboardController(http.Controller):
         # Card 2: Pending Applications (all uncompleted/active applications)
         pending_applications = Application.search_count([("state", "not in", ("approved", "rejected", "cancelled"))])
 
-        # Card 3: Total Capital Contributed (all-time active members)
-        total_contributions = sum(Member.search([("state", "=", "active")]).mapped("total_contributions"))
-
-        # Card 4: Contributions Collected in Selected Period
-        period_txs = Transaction.search(date_domain + [("state", "=", "paid"), ("transaction_type", "=", "monthly_contribution")])
-        period_contributions = sum(period_txs.mapped("amount"))
-
-        # Card 5: Registration Fees Collected in Selected Period
-        period_reg_txs = Transaction.search(date_domain + [("state", "=", "paid"), ("transaction_type", "=", "registration_fee")])
-        period_registration_fees = sum(period_reg_txs.mapped("amount"))
+        # Cards 3-5: All-time & period totals via single indexed SQL aggregations (100k+ scale)
+        env.cr.execute("""
+            SELECT
+                COALESCE(SUM(CASE WHEN contribution_category = 'for_profit' THEN amount ELSE 0.0 END), 0.0) AS all_for_profit,
+                COALESCE(SUM(CASE WHEN contribution_category = 'for_charity' THEN amount ELSE 0.0 END), 0.0) AS all_for_charity,
+                COALESCE(SUM(CASE WHEN contribution_category = 'for_profit' AND date >= %s AND date <= %s THEN amount ELSE 0.0 END), 0.0) AS period_for_profit,
+                COALESCE(SUM(CASE WHEN transaction_type = 'registration_fee' AND date >= %s AND date <= %s THEN amount ELSE 0.0 END), 0.0) AS period_reg_fees
+            FROM saami_contribution_transaction
+            WHERE state = 'paid'
+        """, (start_date, end_date, start_date, end_date))
+        all_for_profit, all_for_charity, period_contributions, period_registration_fees = [
+            round(float(v or 0.0), 2) for v in env.cr.fetchone()
+        ]
 
         currency = env.company.currency_id.symbol or "$"
 
-        # Contributed capital by region in selected period (include all Somali regions, even with 0)
+        # Contributed For-Profit capital by region in selected period (include all Somali regions, even with 0)
         somali_regions = env["res.country.state"].search([("country_id.code", "=", "SO")], order="name asc")
         region_totals = {r.name: 0.0 for r in somali_regions}
-        for tx in period_txs:
-            region_name = (tx.member_id.state_id.name if tx.member_id and tx.member_id.state_id else None) or "Unspecified"
-            region_totals[region_name] = region_totals.get(region_name, 0.0) + (tx.amount or 0.0)
+        env.cr.execute("""
+            SELECT
+                COALESCE(s.name, 'Unspecified') AS region_name,
+                COALESCE(SUM(t.amount), 0.0) AS total_amount
+            FROM saami_contribution_transaction t
+            LEFT JOIN saami_member m ON m.id = t.member_id
+            LEFT JOIN res_country_state s ON s.id = m.state_id
+            WHERE t.state = 'paid'
+              AND t.contribution_category = 'for_profit'
+              AND t.date >= %s
+              AND t.date <= %s
+            GROUP BY s.name
+        """, (start_date, end_date))
+        for region_name, total_amt in env.cr.fetchall():
+            region_totals[region_name] = region_totals.get(region_name, 0.0) + float(total_amt or 0.0)
         sorted_regions = sorted(region_totals.items(), key=lambda x: (-x[1], x[0]))
 
         return {
             "total_active_members": total_active_members,
             "pending_applications": pending_applications,
-            "total_contributions": total_contributions,
+            "total_contributions": all_for_profit,
+            "total_for_profit_capital": all_for_profit,
+            "total_charity_contributions": all_for_charity,
             "period_contributions": period_contributions,
             "period_registration_fees": period_registration_fees,
             "currency": currency,
