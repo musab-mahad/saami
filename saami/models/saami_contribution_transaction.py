@@ -280,3 +280,79 @@ class SaamiContributionTransaction(models.Model):
             if rec.tracker_id:
                 rec.tracker_id._compute_actual_amount()
                 rec.tracker_id._compute_state()
+
+    @api.model
+    def _compute_member_cap_status(self, member, lock=False):
+        """
+        Compute cooperative total For-Profit capital, member's capital, ownership %,
+        and the dynamic maximum additional For-Profit contribution allowed.
+        Enforces whichever limit is higher between fixed_max and percentage cap.
+        """
+        if not member:
+            raise UserError(_("Member is required to compute ownership cap status."))
+
+        if lock:
+            self.env.cr.execute("SELECT pg_advisory_xact_lock(hashtext('saami_for_profit_cap'))")
+
+        ICP = self.env['ir.config_parameter'].sudo()
+        fixed_max = float(ICP.get_param('saami.cap_fixed_amount') or 0.0)
+        cap_percentage = float(ICP.get_param('saami.cap_percentage') or 0.0)
+
+        if fixed_max <= 0.0 and cap_percentage <= 0.0:
+            raise UserError(_(
+                "Ownership cap settings are not configured. "
+                "Please configure Fixed Max Member Capital and/or Max Ownership Percentage in Saami Settings."
+            ))
+        if cap_percentage < 0.0 or cap_percentage >= 100.0:
+            raise UserError(_("Max Ownership Percentage must be between 0 and 100 (exclusive of 100)."))
+
+        self.env.cr.execute("""
+            SELECT
+                COALESCE(SUM(amount), 0.0) AS total_capital,
+                COALESCE(SUM(CASE WHEN member_id = %s THEN amount ELSE 0.0 END), 0.0) AS member_capital
+            FROM saami_contribution_transaction
+            WHERE state = 'paid' AND contribution_category = 'for_profit'
+        """, (member.id,))
+        row = self.env.cr.fetchone()
+        total_capital = float(row[0] or 0.0)
+        member_capital = float(row[1] or 0.0)
+
+        remaining_fixed = max(0.0, fixed_max - member_capital) if fixed_max > 0.0 else 0.0
+        pct = cap_percentage / 100.0
+        remaining_pct = max(0.0, ((pct * total_capital) - member_capital) / (1.0 - pct)) if pct > 0.0 else 0.0
+
+        max_allowed_additional = round(max(remaining_fixed, remaining_pct), 2)
+        active_mode = 'fixed' if remaining_fixed >= remaining_pct else 'percentage'
+        ownership_percentage = round((member_capital / total_capital) * 100.0, 4) if total_capital > 0.0 else 0.0
+
+        return {
+            'total_capital': round(total_capital, 2),
+            'member_capital': round(member_capital, 2),
+            'ownership_percentage': ownership_percentage,
+            'fixed_max': round(fixed_max, 2),
+            'max_percentage': round(cap_percentage, 2),
+            'remaining_fixed': round(remaining_fixed, 2),
+            'remaining_percentage': round(remaining_pct, 2),
+            'active_mode': active_mode,
+            'max_allowed_additional': max_allowed_additional,
+        }
+
+    @api.model
+    def _check_for_profit_cap(self, member, amount, lock=True):
+        """Return (is_allowed, cap_status) for a proposed For-Profit contribution amount."""
+        status = self._compute_member_cap_status(member, lock=lock)
+        is_allowed = round(float(amount or 0.0), 2) <= status['max_allowed_additional']
+        return is_allowed, status
+
+    @api.model
+    def _validate_for_profit_cap(self, member, amount, lock=True):
+        """Raise UserError if a proposed For-Profit contribution exceeds the dynamic ownership cap."""
+        is_allowed, status = self._check_for_profit_cap(member, amount, lock=lock)
+        if not is_allowed:
+            raise UserError(_(
+                "Contribution of %(amount).2f exceeds your maximum allowed ownership limit. "
+                "The maximum additional For-Profit contribution you can currently make is %(remaining).2f.",
+                amount=float(amount or 0.0),
+                remaining=status['max_allowed_additional'],
+            ))
+        return status
