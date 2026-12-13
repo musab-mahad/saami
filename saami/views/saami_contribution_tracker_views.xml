@@ -51,6 +51,7 @@
                         <page string="Contribution Transactions" name="transactions">
                             <field name="transaction_ids" readonly="1">
                                 <list>
+                                    <field name="currency_id" column_invisible="True"/>
                                     <field name="name"/>
                                     <field name="date"/>
                                     <field name="payment_method"/>
@@ -63,6 +64,7 @@
                         <page string="Linked Invoices / Receipts" name="invoices">
                             <field name="invoice_ids" readonly="1">
                                 <list>
+                                    <field name="currency_id" column_invisible="True"/>
                                     <field name="name"/>
                                     <field name="invoice_date"/>
                                     <field name="amount_total" widget="monetary" sum="Total Invoiced" width="150px"/>

@@ -37,10 +37,22 @@
                     <widget name="web_ribbon" title="Suspended" bg_color="text-bg-danger" invisible="state != 'suspended'"/>
                     <field name="currency_id" invisible="1"/>
                     <div class="oe_button_box" name="button_box">
-                        <button name="action_view_contributions" type="object" class="oe_stat_button" icon="fa-money">
+                        <button name="action_view_profit_contributions" type="object" class="oe_stat_button" icon="fa-money">
                             <div class="o_stat_info">
-                                <span class="o_stat_text">Contributions</span>
-                                <field name="total_contributions" widget="monetary" class="o_stat_value"/>
+                                <span class="o_stat_text">Profit Contributions</span>
+                                <field name="for_profit_capital" widget="monetary" class="o_stat_value"/>
+                            </div>
+                        </button>
+                        <button name="action_view_charity_contributions" type="object" class="oe_stat_button" icon="fa-heart">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Charity Contributions</span>
+                                <field name="charity_contributions_total" widget="monetary" class="o_stat_value"/>
+                            </div>
+                        </button>
+                        <button name="action_view_profit_allocations" type="object" class="oe_stat_button" icon="fa-line-chart">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Profit Allocations</span>
+                                <field name="total_profit_earned" widget="monetary" class="o_stat_value"/>
                             </div>
                         </button>
                         <button name="action_view_invoices" type="object" class="oe_stat_button" icon="fa-pencil-square-o">
@@ -135,24 +147,6 @@
                                     </div>
                                 </group>
                             </group>
-                        </page>
-                        <page string="Profit Allocations" name="profit_allocations">
-                            <field name="profit_line_ids" readonly="1" options="{'no_open': True}">
-                                <list string="Profit Allocations" create="0" edit="0">
-                                    <field name="currency_id" column_invisible="True"/>
-                                    <field name="distribution_id" width="180px"/>
-                                    <field name="capital_at_close" widget="monetary" width="140px"/>
-                                    <field name="points" width="120px"/>
-                                    <field name="share_percentage" width="110px"/>
-                                    <field name="allocated_profit" widget="monetary" sum="Total Profit" width="140px"/>
-                                    <field name="paid_amount" widget="monetary" sum="Total Paid" width="160px"/>
-                                    <field name="remaining_amount" widget="monetary" sum="Total Unpaid" width="150px"/>
-                                    <field name="payout_state" widget="badge" width="120px"
-                                           decoration-warning="payout_state == 'unpaid'"
-                                           decoration-success="payout_state == 'paid'"
-                                           decoration-info="payout_state == 'reinvested'"/>
-                                </list>
-                            </field>
                         </page>
                     </notebook>
                 </sheet>

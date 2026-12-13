@@ -267,6 +267,39 @@ class SaamiMember(models.Model):
             'target': 'current',
         }
 
+    def _action_view_category_contributions(self, category, title):
+        self.ensure_one()
+        return {
+            'name': title,
+            'type': 'ir.actions.act_window',
+            'res_model': 'saami.contribution.transaction',
+            'view_mode': 'list,form',
+            'domain': [('member_id', '=', self.id), ('contribution_category', '=', category)],
+            'context': {
+                'default_member_id': self.id,
+                'default_contribution_category': category,
+                'search_default_filter_paid': 1,
+            },
+            'target': 'current',
+        }
+
+    def action_view_profit_contributions(self):
+        return self._action_view_category_contributions('for_profit', _('Profit Contributions'))
+
+    def action_view_charity_contributions(self):
+        return self._action_view_category_contributions('for_charity', _('Charity Contributions'))
+
+    def action_view_profit_allocations(self):
+        self.ensure_one()
+        return {
+            'name': _('Profit Allocations'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'saami.profit.distribution.line',
+            'view_mode': 'list',
+            'domain': [('member_id', '=', self.id), ('distribution_id.state', '=', 'allocated')],
+            'target': 'current',
+        }
+
     def action_view_invoices(self):
         self.ensure_one()
         return {
