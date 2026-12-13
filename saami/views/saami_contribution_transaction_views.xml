@@ -9,7 +9,7 @@
                 <field name="name"/>
                 <field name="date" width="140px"/>
                 <field name="member_id"/>
-                <field name="partner_id" optional="show"/>
+                <field name="partner_id" optional="hide"/>
                 <field name="application_id" optional="hide"/>
                 <field name="transaction_type" widget="badge"/>
                 <field name="contribution_category" widget="badge" optional="hide" decoration-info="contribution_category == 'for_profit'" decoration-warning="contribution_category == 'for_charity'"/>
