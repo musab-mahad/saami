@@ -140,14 +140,14 @@
                             <field name="profit_line_ids" readonly="1" options="{'no_open': True}">
                                 <list string="Profit Allocations" create="0" edit="0">
                                     <field name="currency_id" column_invisible="True"/>
-                                    <field name="distribution_id"/>
-                                    <field name="capital_at_close" widget="monetary"/>
-                                    <field name="points"/>
-                                    <field name="share_percentage"/>
-                                    <field name="allocated_profit" widget="monetary" sum="Total Profit"/>
-                                    <field name="paid_amount" widget="monetary" sum="Total Paid"/>
-                                    <field name="remaining_amount" widget="monetary" sum="Total Unpaid"/>
-                                    <field name="payout_state" widget="badge"
+                                    <field name="distribution_id" width="180px"/>
+                                    <field name="capital_at_close" widget="monetary" width="140px"/>
+                                    <field name="points" width="120px"/>
+                                    <field name="share_percentage" width="110px"/>
+                                    <field name="allocated_profit" widget="monetary" sum="Total Profit" width="140px"/>
+                                    <field name="paid_amount" widget="monetary" sum="Total Paid" width="160px"/>
+                                    <field name="remaining_amount" widget="monetary" sum="Total Unpaid" width="150px"/>
+                                    <field name="payout_state" widget="badge" width="120px"
                                            decoration-warning="payout_state == 'unpaid'"
                                            decoration-success="payout_state == 'paid'"
                                            decoration-info="payout_state == 'reinvested'"/>

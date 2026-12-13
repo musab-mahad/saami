@@ -5,14 +5,14 @@
         <field name="model">saami.profit.distribution</field>
         <field name="arch" type="xml">
             <list string="Profit Allocations">
-                <field name="name"/>
-                <field name="period_start"/>
-                <field name="period_end"/>
-                <field name="member_count"/>
-                <field name="total_profit" widget="monetary"/>
-                <field name="allocated_total" widget="monetary"/>
+                <field name="name" width="160px"/>
+                <field name="period_start" width="120px"/>
+                <field name="period_end" width="120px"/>
+                <field name="member_count" width="140px"/>
+                <field name="total_profit" widget="monetary" width="140px"/>
+                <field name="allocated_total" widget="monetary" width="170px"/>
                 <field name="currency_id" column_invisible="True"/>
-                <field name="state" widget="badge"
+                <field name="state" widget="badge" width="140px"
                        decoration-info="state in ('draft', 'calculating')"
                        decoration-warning="state == 'computed'"
                        decoration-success="state == 'allocated'"
@@ -74,15 +74,15 @@
                             <field name="line_ids" readonly="1" options="{'no_open': True}">
                                 <list string="Member Allocations" create="0" edit="0">
                                     <field name="currency_id" column_invisible="True"/>
-                                    <field name="member_id"/>
+                                    <field name="member_id" width="180px"/>
                                     <button name="action_open_member" type="object" icon="fa-external-link" title="Open Member Profile"/>
-                                    <field name="capital_at_close" widget="monetary" sum="Total Capital"/>
-                                    <field name="points" sum="Total Points"/>
-                                    <field name="share_percentage" sum="Total Share %"/>
-                                    <field name="allocated_profit" widget="monetary" sum="Total Profit"/>
-                                    <field name="paid_amount" widget="monetary" optional="show"/>
-                                    <field name="remaining_amount" widget="monetary" optional="show"/>
-                                    <field name="payout_state" widget="badge"
+                                    <field name="capital_at_close" widget="monetary" sum="Total Capital" width="140px"/>
+                                    <field name="points" sum="Total Points" width="130px"/>
+                                    <field name="share_percentage" sum="Total Share %" width="110px"/>
+                                    <field name="allocated_profit" widget="monetary" sum="Total Profit" width="140px"/>
+                                    <field name="paid_amount" widget="monetary" optional="show" width="160px"/>
+                                    <field name="remaining_amount" widget="monetary" optional="show" width="150px"/>
+                                    <field name="payout_state" widget="badge" width="120px"
                                            decoration-warning="payout_state == 'unpaid'"
                                            decoration-success="payout_state == 'paid'"
                                            decoration-info="payout_state == 'reinvested'"/>

@@ -46,26 +46,26 @@
               action="action_saami_contribution_tracker"
               sequence="10"/>
 
-    <!-- Transactions Menu (under Contributions) -->
-    <menuitem id="menu_saami_contribution_transaction"
-              name="Transactions"
-              parent="menu_saami_contributions"
-              action="action_saami_contribution_transaction"
-              sequence="20"/>
-
     <!-- Charity Contributions Menu (under Contributions) -->
     <menuitem id="menu_saami_charity_contributions"
               name="Charity Contributions"
               parent="menu_saami_contributions"
               action="action_saami_charity_contributions"
+              sequence="20"/>
+
+    <!-- Transactions Menu (under Contributions) -->
+    <menuitem id="menu_saami_contribution_transaction"
+              name="Transactions"
+              parent="menu_saami_contributions"
+              action="action_saami_contribution_transaction"
               sequence="30"/>
 
-    <!-- Profit Allocations Menu (under Contributions) -->
+    <!-- Profit Allocations Top-Level Menu -->
     <menuitem id="menu_saami_profit_distribution"
               name="Profit Allocations"
-              parent="menu_saami_contributions"
+              parent="menu_saami_root"
               action="action_saami_profit_distribution"
-              sequence="40"/>
+              sequence="30"/>
 
     <!-- Configuration Submenu -->
     <menuitem id="menu_saami_configuration"
