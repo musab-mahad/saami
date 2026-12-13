@@ -12,4 +12,5 @@ from . import res_config_settings
 from . import saami_password_reset
 from . import saami_profit_distribution
 from . import saami_profit_movement
+from . import saami_payout_method
 from . import saami_withdrawal_request

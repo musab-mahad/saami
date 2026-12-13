@@ -9,8 +9,9 @@
                 <field name="name" width="150px"/>
                 <field name="request_date" width="130px"/>
                 <field name="member_id" width="180px"/>
-                <field name="payout_channel" width="140px"/>
-                <field name="payout_account" width="160px"/>
+                <field name="payout_method_id" width="160px"/>
+                <field name="account_holder" width="170px"/>
+                <field name="account_number" width="160px"/>
                 <field name="amount" widget="monetary" sum="Total Requested" width="140px"/>
                 <field name="state" widget="badge" width="140px"
                        decoration-warning="state == 'pending'"
@@ -54,8 +55,9 @@
                             <field name="amount" widget="monetary" readonly="state != 'pending'"/>
                         </group>
                         <group string="Payout Details">
-                            <field name="payout_channel" readonly="state != 'pending'"/>
-                            <field name="payout_account" readonly="state != 'pending'"/>
+                            <field name="payout_method_id" readonly="state != 'pending'" options="{'no_create': True, 'no_edit': True}"/>
+                            <field name="account_holder" readonly="state != 'pending'"/>
+                            <field name="account_number" readonly="state != 'pending'"/>
                             <field name="note" readonly="state != 'pending'"/>
                         </group>
                     </group>
@@ -84,7 +86,9 @@
             <search string="Search Withdrawal Requests">
                 <field name="name" string="Reference"/>
                 <field name="member_id" string="Member"/>
-                <field name="payout_account" string="Payout Account"/>
+                <field name="payout_method_id" string="Payout Method"/>
+                <field name="account_holder" string="Account Holder"/>
+                <field name="account_number" string="Account Number"/>
                 <filter name="filter_pending" string="Pending Review" domain="[('state', '=', 'pending')]"/>
                 <filter name="filter_approved" string="Approved" domain="[('state', '=', 'approved')]"/>
                 <filter name="filter_paid" string="Paid" domain="[('state', '=', 'paid')]"/>

@@ -135,15 +135,16 @@ class TestContributionsAndProfits(TransactionCase):
     def test_02_dynamic_ownership_cap_and_charity_exemption(self):
         Tx = self.env['saami.contribution.transaction'].sudo()
 
-        # Empty fund -> fixed cap (6000) governs
+        # Empty fund (or existing baseline) -> fixed cap (6000) governs
         status = Tx._compute_member_cap_status(self.member_a, lock=False)
+        base_total = status['total_capital']
         self.assertEqual(status['active_mode'], 'fixed')
         self.assertEqual(status['max_allowed_additional'], 6000.0)
 
         with self.assertRaises(UserError):
             Tx._validate_for_profit_cap(self.member_a, 6001.0, lock=False)
 
-        # Fund grows to 200,000; member A has 4,800 -> percentage limit (5,473.68) > fixed remaining (1,200)
+        # Fund grows by 200,000; member A has 4,800 -> percentage limit > fixed remaining (1,200)
         Tx.create({
             'member_id': self.member_a.id,
             'transaction_type': 'additional_capital',
@@ -173,11 +174,13 @@ class TestContributionsAndProfits(TransactionCase):
             'state': 'paid',
         })
 
+        expected_total = round(base_total + 200000.0, 2)
+        expected_pct_remaining = round(((0.05 * expected_total) - 4800.0) / 0.95, 2)
         status2 = Tx._compute_member_cap_status(self.member_a, lock=False)
-        self.assertEqual(status2['total_capital'], 200000.0)
+        self.assertEqual(status2['total_capital'], expected_total)
         self.assertEqual(status2['member_capital'], 4800.0)
         self.assertEqual(status2['active_mode'], 'percentage')
-        self.assertAlmostEqual(status2['max_allowed_additional'], 5473.68, places=2)
+        self.assertAlmostEqual(status2['max_allowed_additional'], expected_pct_remaining, places=2)
 
     def test_03_processing_fee_fulfillment_for_profit_and_charity(self):
         provider = self.env['payment.provider'].sudo().search([('code', '=', 'waafipay')], limit=1)
@@ -305,11 +308,19 @@ class TestContributionsAndProfits(TransactionCase):
 
         # Submit a withdrawal request for remaining balance of Member A
         rem_a = self.member_a.profit_balance
+        payout_method = self.env['saami.payout.method'].sudo().search([('is_active', '=', True)], limit=1)
+        if not payout_method:
+            payout_method = self.env['saami.payout.method'].sudo().create({
+                'name': 'Test Wallet',
+                'code': 'test_wallet',
+                'method_type': 'mobile_money',
+            })
         req = self.env['saami.withdrawal.request'].sudo().create({
             'member_id': self.member_a.id,
             'amount': rem_a,
-            'payout_channel': 'WaafiPay',
-            'payout_account': '252610000001',
+            'payout_method_id': payout_method.id,
+            'account_holder': 'Member A',
+            'account_number': '252610000001',
         })
         _b, reserved, available = self.env['saami.withdrawal.request'].sudo()._get_available_profit_balance(self.member_a)
         self.assertAlmostEqual(reserved, rem_a, places=2)

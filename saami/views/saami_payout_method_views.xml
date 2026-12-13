@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_saami_payout_method_list" model="ir.ui.view">
+        <field name="name">saami.payout.method.list</field>
+        <field name="model">saami.payout.method</field>
+        <field name="arch" type="xml">
+            <list string="Payout Methods" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name" width="200px"/>
+                <field name="code" width="140px"/>
+                <field name="method_type" width="140px"/>
+                <field name="is_active" width="90px"/>
+                <field name="notes"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_saami_payout_method_form" model="ir.ui.view">
+        <field name="name">saami.payout.method.form</field>
+        <field name="model">saami.payout.method</field>
+        <field name="arch" type="xml">
+            <form string="Payout Method">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="code"/>
+                            <field name="method_type"/>
+                        </group>
+                        <group>
+                            <field name="sequence"/>
+                            <field name="is_active"/>
+                            <field name="notes"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_saami_payout_method" model="ir.actions.act_window">
+        <field name="name">Payout Methods</field>
+        <field name="res_model">saami.payout.method</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

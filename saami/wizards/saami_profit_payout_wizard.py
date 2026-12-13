@@ -78,7 +78,7 @@ class SaamiProfitPayoutWizard(models.TransientModel):
             'amount': -amount,
             'withdrawal_request_id': req.id,
             'payment_id': payment.id,
-            'note': f"Profit Withdrawal {req.name} via {req.payout_channel}",
+            'note': f"Profit Withdrawal {req.name} via {req.payout_method_id.name}",
         })
 
         req.write({

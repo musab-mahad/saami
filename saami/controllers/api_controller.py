@@ -955,22 +955,52 @@ class SaamiApiController(http.Controller):
         }, status=200)
 
     # -------------------------------------------------------------------------
-    # 8. PROFIT WITHDRAWAL REQUESTS (SUBMIT, LIST, CANCEL)
+    # 8. PROFIT WITHDRAWAL REQUESTS (PAYOUT METHODS, SUBMIT, LIST, CANCEL)
     # -------------------------------------------------------------------------
+    @http.route('/api/saami/payout-methods', type='http', auth='none', methods=['GET', 'OPTIONS'], csrf=False)
+    @require_jwt
+    def get_payout_methods(self, user):
+        """Return active configured payout methods for withdrawal requests."""
+        methods = request.env['saami.payout.method'].sudo().search([('is_active', '=', True)], order='sequence, id')
+        return send_json({
+            'code': 'SUCCESS',
+            'payout_methods': [
+                {
+                    'id': m.id,
+                    'name': m.name,
+                    'code': m.code,
+                    'method_type': m.method_type,
+                    'notes': m.notes or None,
+                }
+                for m in methods
+            ],
+        }, status=200)
+
     @http.route('/api/saami/profits/withdraw', type='http', auth='none', methods=['POST', 'OPTIONS'], csrf=False)
     @require_jwt
     def request_profit_withdrawal(self, user):
         """Submit a profit withdrawal request against the member's available profit balance."""
         data = get_json_body()
         amount = float(data.get('amount') or 0.0)
-        payout_channel = (data.get('payout_channel') or '').strip()
-        payout_account = (data.get('payout_account') or '').strip()
+        payout_method_id = data.get('payout_method_id')
+        account_holder = (data.get('account_holder') or '').strip()
+        account_number = (data.get('account_number') or '').strip()
         note = (data.get('note') or '').strip()
 
         if amount <= 0.0:
             return send_json({'code': 'VALIDATION_ERROR', 'message': 'Withdrawal amount must be greater than zero.'}, status=400)
-        if not payout_channel or not payout_account:
-            return send_json({'code': 'VALIDATION_ERROR', 'message': 'payout_channel and payout_account are required.'}, status=400)
+        if not payout_method_id:
+            return send_json({'code': 'VALIDATION_ERROR', 'message': 'payout_method_id is required.'}, status=400)
+        try:
+            payout_method_id = int(payout_method_id)
+        except (TypeError, ValueError):
+            return send_json({'code': 'VALIDATION_ERROR', 'message': 'payout_method_id must be a valid integer.'}, status=400)
+        if not account_holder or not account_number:
+            return send_json({'code': 'VALIDATION_ERROR', 'message': 'account_holder and account_number are required.'}, status=400)
+
+        payout_method = request.env['saami.payout.method'].sudo().browse(payout_method_id).exists()
+        if not payout_method or not payout_method.is_active:
+            return send_json({'code': 'VALIDATION_ERROR', 'message': 'Selected payout method is invalid or inactive.'}, status=400)
 
         member = request.env['saami.member'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
         if not member:
@@ -990,8 +1020,9 @@ class SaamiApiController(http.Controller):
         req = Req.create({
             'member_id': member.id,
             'amount': round(amount, 2),
-            'payout_channel': payout_channel,
-            'payout_account': payout_account,
+            'payout_method_id': payout_method.id,
+            'account_holder': account_holder,
+            'account_number': account_number,
             'note': note or False,
             'state': 'pending',
         })
@@ -1006,8 +1037,14 @@ class SaamiApiController(http.Controller):
                 'reference': req.name,
                 'request_date': str(req.request_date),
                 'amount': round(float(req.amount or 0.0), 2),
-                'payout_channel': req.payout_channel,
-                'payout_account': req.payout_account,
+                'payout_method': {
+                    'id': payout_method.id,
+                    'name': payout_method.name,
+                    'code': payout_method.code,
+                    'method_type': payout_method.method_type,
+                },
+                'account_holder': req.account_holder,
+                'account_number': req.account_number,
                 'status': req.state,
             },
             'available_balance': new_avail,
@@ -1034,8 +1071,14 @@ class SaamiApiController(http.Controller):
                 'reference': r.name,
                 'request_date': str(r.request_date),
                 'amount': round(float(r.amount or 0.0), 2),
-                'payout_channel': r.payout_channel,
-                'payout_account': r.payout_account,
+                'payout_method': {
+                    'id': r.payout_method_id.id,
+                    'name': r.payout_method_id.name,
+                    'code': r.payout_method_id.code,
+                    'method_type': r.payout_method_id.method_type,
+                } if r.payout_method_id else None,
+                'account_holder': r.account_holder,
+                'account_number': r.account_number,
                 'note': r.note or None,
                 'status': r.state,
                 'rejection_reason': r.rejection_reason or None,

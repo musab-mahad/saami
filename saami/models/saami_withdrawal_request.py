@@ -47,16 +47,25 @@ class SaamiWithdrawalRequest(models.Model):
         required=True,
         tracking=True,
     )
-    payout_channel = fields.Char(
-        string='Payout Channel',
+    payout_method_id = fields.Many2one(
+        'saami.payout.method',
+        string='Payout Method',
         required=True,
+        domain="[('is_active', '=', True)]",
+        ondelete='restrict',
         tracking=True,
-        help="e.g. WaafiPay / EVCPlus / Bank Transfer",
     )
-    payout_account = fields.Char(
-        string='Payout Phone / Account',
+    account_holder = fields.Char(
+        string='Account Holder',
         required=True,
         tracking=True,
+        help="Legal name on the payout account.",
+    )
+    account_number = fields.Char(
+        string='Account / Phone Number',
+        required=True,
+        tracking=True,
+        help="Account number or mobile wallet phone number.",
     )
     note = fields.Text(string='Member Note')
     state = fields.Selection([

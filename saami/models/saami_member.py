@@ -8,6 +8,7 @@ class SaamiMember(models.Model):
     _description = 'Saami Member'
     _inherit = ['mail.thread', 'mail.activity.mixin']
     _order = 'id desc'
+    _rec_names_search = ['name', 'full_name']
 
     name = fields.Char(
         string='Member Number',
@@ -169,6 +170,14 @@ class SaamiMember(models.Model):
         for rec in self:
             names = [rec.first_name, rec.middle_name, rec.last_name]
             rec.full_name = ' '.join(filter(None, names))
+
+    @api.depends('name', 'full_name')
+    def _compute_display_name(self):
+        for rec in self:
+            if rec.name and rec.full_name:
+                rec.display_name = f"[{rec.name}] {rec.full_name}"
+            else:
+                rec.display_name = rec.full_name or rec.name or ''
 
     @api.depends('identity_file', 'name')
     def _compute_identity_filename(self):

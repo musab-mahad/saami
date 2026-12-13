@@ -101,6 +101,13 @@
               action="action_saami_product"
               sequence="10"/>
 
+    <!-- Payout Methods Menu -->
+    <menuitem id="menu_saami_payout_method"
+              name="Payout Methods"
+              parent="menu_saami_configuration"
+              action="action_saami_payout_method"
+              sequence="15"/>
+
     <!-- Regions Menu -->
     <menuitem id="menu_saami_region"
               name="Regions"

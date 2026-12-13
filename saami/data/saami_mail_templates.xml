@@ -185,8 +185,9 @@
                     <p>We have received your profit withdrawal request <strong><t t-out="object.name"/></strong>:</p>
                     <ul>
                         <li><strong>Amount:</strong> <t t-out="object.currency_id.symbol or '$'"/><t t-out="'%.2f' % (object.amount or 0.0)"/></li>
-                        <li><strong>Channel:</strong> <t t-out="object.payout_channel"/></li>
-                        <li><strong>Destination:</strong> <t t-out="object.payout_account"/></li>
+                        <li><strong>Payout Method:</strong> <t t-out="object.payout_method_id.name"/></li>
+                        <li><strong>Account Holder:</strong> <t t-out="object.account_holder"/></li>
+                        <li><strong>Account / Phone:</strong> <t t-out="object.account_number"/></li>
                     </ul>
                     <p>Our team will review it shortly and notify you once it is approved.</p>
                     <p>Best regards,<br/><strong>The Saami Team</strong></p>
@@ -205,7 +206,7 @@
             <field name="body_html" type="html">
                 <div>
                     <p>Hello <t t-out="object.member_id.full_name or 'Member'"/>,</p>
-                    <p>Your profit withdrawal request <strong><t t-out="object.name"/></strong> for <strong><t t-out="object.currency_id.symbol or '$'"/><t t-out="'%.2f' % (object.amount or 0.0)"/></strong> has been <strong>approved</strong> and is being processed for payout to <strong><t t-out="object.payout_account"/></strong> (<t t-out="object.payout_channel"/>).</p>
+                    <p>Your profit withdrawal request <strong><t t-out="object.name"/></strong> for <strong><t t-out="object.currency_id.symbol or '$'"/><t t-out="'%.2f' % (object.amount or 0.0)"/></strong> has been <strong>approved</strong> and is being processed for payout to <strong><t t-out="object.account_holder"/></strong> (<strong><t t-out="object.account_number"/></strong> via <t t-out="object.payout_method_id.name"/>).</p>
                     <p>You will receive another confirmation once the payout is completed.</p>
                     <p>Best regards,<br/><strong>The Saami Team</strong></p>
                 </div>
@@ -223,7 +224,7 @@
             <field name="body_html" type="html">
                 <div>
                     <p>Hello <t t-out="object.member_id.full_name or 'Member'"/>,</p>
-                    <p>Your profit withdrawal request <strong><t t-out="object.name"/></strong> for <strong><t t-out="object.currency_id.symbol or '$'"/><t t-out="'%.2f' % (object.amount or 0.0)"/></strong> has been <strong>paid</strong> to <strong><t t-out="object.payout_account"/></strong> (<t t-out="object.payout_channel"/>).</p>
+                    <p>Your profit withdrawal request <strong><t t-out="object.name"/></strong> for <strong><t t-out="object.currency_id.symbol or '$'"/><t t-out="'%.2f' % (object.amount or 0.0)"/></strong> has been <strong>paid</strong> to <strong><t t-out="object.account_holder"/></strong> (<strong><t t-out="object.account_number"/></strong> via <t t-out="object.payout_method_id.name"/>).</p>
                     <p>Payment Reference: <strong><t t-out="object.payment_id.name or object.name"/></strong></p>
                     <p>Best regards,<br/><strong>The Saami Team</strong></p>
                 </div>
