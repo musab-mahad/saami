@@ -104,9 +104,34 @@
                         <li><strong>Amount:</strong> <t t-out="object.currency_id.symbol or '$'"/><t t-out="f'{object.amount:,.2f}'"/></li>
                         <li><strong>Transaction Number:</strong> <t t-out="object.name"/></li>
                         <li t-if="object.tracker_id"><strong>Period:</strong> <t t-out="object.tracker_id.month_name"/></li>
-                        <li><strong>Total Accumulated Contributions:</strong> <t t-out="object.currency_id.symbol or '$'"/><t t-out="f'{object.member_id.total_contributions:,.2f}'"/></li>
+                        <li t-if="object.effective_date"><strong>Effective Working Date:</strong> <t t-out="object.effective_date"/></li>
+                        <li><strong>Total For-Profit Capital:</strong> <t t-out="object.currency_id.symbol or '$'"/><t t-out="f'{object.member_id.for_profit_capital:,.2f}'"/></li>
                     </ul>
-                    <p>You can review your transaction history and tracker breakdown directly in the Saami app.</p>
+                    <p>You can review your transaction history and capital breakdown directly in the Saami app.</p>
+                    <p>Best regards,<br/><strong>The Saami Team</strong></p>
+                </div>
+            </field>
+        </record>
+
+        <!-- 4B. Charity Contribution Received Template -->
+        <record id="mail_template_charity_contribution_received" model="mail.template">
+            <field name="name">Saami: Charity Contribution Received</field>
+            <field name="model_id" ref="saami.model_saami_contribution_transaction"/>
+            <field name="subject">Charity Contribution Received – {{ object.currency_id.symbol or '$' }}{{ f'{object.amount:,.2f}' }} (#{{ object.name }})</field>
+            <field name="email_from">"{{ object.env.company.name or 'Saami' }}" &lt;{{ object.env['ir.mail_server'].sudo().search([], limit=1).smtp_user or object.env.company.partner_id.email }}&gt;</field>
+            <field name="reply_to">{{ object.env.company.partner_id.email or object.env['ir.mail_server'].sudo().search([], limit=1).smtp_user }}</field>
+            <field name="email_to">{{ object.member_id.email or object.partner_id.email or (object.member_id.user_id and object.member_id.user_id.login) }}</field>
+            <field name="body_html" type="html">
+                <div>
+                    <p>Hello <t t-out="object.member_id.full_name or object.partner_id.name or 'there'"/>,</p>
+                    <p>We have received your charity contribution. Thank you for your generosity!</p>
+                    <p><strong>Payment Summary:</strong></p>
+                    <ul>
+                        <li><strong>Amount:</strong> <t t-out="object.currency_id.symbol or '$'"/><t t-out="f'{object.amount:,.2f}'"/></li>
+                        <li><strong>Transaction Number:</strong> <t t-out="object.name"/></li>
+                        <li><strong>Total Charity Contributions:</strong> <t t-out="object.currency_id.symbol or '$'"/><t t-out="f'{object.member_id.charity_contributions_total:,.2f}'"/></li>
+                    </ul>
+                    <p>You can review your charity contribution history directly in the Saami app.</p>
                     <p>Best regards,<br/><strong>The Saami Team</strong></p>
                 </div>
             </field>

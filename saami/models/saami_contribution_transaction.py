@@ -253,13 +253,15 @@ class SaamiContributionTransaction(models.Model):
         return super().unlink()
 
     def _send_contribution_paid_email(self):
-        """Send email receipt for capital contribution (async via queue_job)."""
+        """Send email receipt for For-Profit or For-Charity contribution (async via queue_job)."""
         self = self.sudo()
-        template = self.env.ref('saami.mail_template_contribution_received', raise_if_not_found=False)
-        if not template:
-            return
+        profit_tpl = self.env.ref('saami.mail_template_contribution_received', raise_if_not_found=False)
+        charity_tpl = self.env.ref('saami.mail_template_charity_contribution_received', raise_if_not_found=False)
         for rec in self:
             if rec.email_sent or rec.state != 'paid' or not rec.member_id:
+                continue
+            template = charity_tpl if rec.contribution_category == 'for_charity' else profit_tpl
+            if not template:
                 continue
             template.send_mail(rec.id, force_send=True)
             rec.email_sent = True
