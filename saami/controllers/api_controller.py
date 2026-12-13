@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import logging
+from dateutil.relativedelta import relativedelta
 from odoo import http, fields, _
+from odoo.exceptions import UserError
 from odoo.http import request
 
 from .jwt_utils import send_json, handle_cors, get_json_body, get_request_payload, parse_base64_file, require_jwt
@@ -517,18 +519,68 @@ class SaamiApiController(http.Controller):
         }, status=200 if res.get('success') else 400)
 
     # -------------------------------------------------------------------------
-    # 3. PAY MONTHLY CAPITAL CONTRIBUTION (VIA WAAFIPAY USSD PUSH)
+    # 2B. MEMBER CAPITAL & OWNERSHIP CAP SUMMARY
+    # -------------------------------------------------------------------------
+    @http.route('/api/saami/capital/summary', type='http', auth='none', methods=['GET', 'OPTIONS'], csrf=False)
+    @require_jwt
+    def get_capital_summary(self, user):
+        """
+        Return cooperative total capital, logged-in member's For-Profit & Charity totals,
+        dynamic ownership cap limits, and WaafiPay processing fee percentage.
+        """
+        member = request.env['saami.member'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
+        if not member:
+            return send_json({'code': 'NOT_FOUND', 'message': 'No member profile found for this account.'}, status=404)
+        if member.state != 'active':
+            return send_json({'code': 'FORBIDDEN', 'message': 'Only active members can view capital summary.'}, status=403)
+
+        provider = request.env['payment.provider'].sudo().search([('code', '=', 'waafipay'), ('state', '!=', 'disabled')], limit=1)
+        if not provider:
+            return send_json({'code': 'CONFIG_ERROR', 'message': 'WaafiPay provider is not active.'}, status=500)
+
+        try:
+            cap_status = request.env['saami.contribution.transaction'].sudo()._compute_member_cap_status(member, lock=False)
+        except UserError as e:
+            return send_json({'code': 'CONFIG_ERROR', 'message': str(e)}, status=500)
+
+        return send_json({
+            'code': 'SUCCESS',
+            'cooperative_total_capital': cap_status['total_capital'],
+            'member_capital': cap_status['member_capital'],
+            'member_charity_total': round(float(member.charity_contributions_total or 0.0), 2),
+            'ownership_percentage': cap_status['ownership_percentage'],
+            'cap_policy': {
+                'fixed_max_amount': cap_status['fixed_max'],
+                'max_percentage': cap_status['max_percentage'],
+                'remaining_fixed': cap_status['remaining_fixed'],
+                'remaining_percentage': cap_status['remaining_percentage'],
+                'active_mode': cap_status['active_mode'],
+                'max_allowed_additional': cap_status['max_allowed_additional'],
+            },
+            'processing_fee_percentage': float(provider.waafipay_processing_fee_percentage or 0.0),
+            'currency': member.currency_id.symbol or member.currency_id.name,
+        }, status=200)
+
+    # -------------------------------------------------------------------------
+    # 3. PAY CAPITAL OR CHARITY CONTRIBUTION (VIA WAAFIPAY USSD PUSH)
     # -------------------------------------------------------------------------
     @http.route('/api/saami/pay/contribution', type='http', auth='none', methods=['POST', 'OPTIONS'], csrf=False)
     @require_jwt
     def pay_contribution(self, user):
         """
-        Trigger USSD push payment for monthly capital contribution.
+        Trigger USSD push payment for For-Profit capital or For-Charity contribution.
+        Enforces dynamic ownership cap for For-Profit and applies WaafiPay processing fee.
         """
         data = get_json_body()
         amount = float(data.get('amount') or 0.0)
-        phone = data.get('phone') or user.partner_id.phone
+        phone = (data.get('phone') or user.partner_id.phone or '').strip()
+        contribution_category = (data.get('contribution_category') or '').strip()
 
+        if contribution_category not in ('for_profit', 'for_charity'):
+            return send_json({
+                'code': 'VALIDATION_ERROR',
+                'message': "contribution_category is required and must be 'for_profit' or 'for_charity'.",
+            }, status=400)
         if amount <= 0.0:
             return send_json({'code': 'VALIDATION_ERROR', 'message': 'Contribution amount must be greater than zero.'}, status=400)
         if not phone:
@@ -536,20 +588,7 @@ class SaamiApiController(http.Controller):
 
         member = request.env['saami.member'].sudo().search([('partner_id', '=', user.partner_id.id), ('state', '=', 'active')], limit=1)
         if not member:
-            return send_json({'code': 'FORBIDDEN', 'message': 'Only active members can make capital contributions.'}, status=403)
-
-        # Get or create current month tracker
-        today_month = fields.Date.today().replace(day=1)
-        Tracker = request.env['saami.contribution.tracker'].sudo()
-        tracker = Tracker.search([('member_id', '=', member.id), ('date', '=', today_month)], limit=1)
-        if not tracker:
-            prod_config = request.env['saami.product'].sudo().search([('purpose', '=', 'contribution'), ('is_active', '=', True)], limit=1)
-            tracker = Tracker.create({
-                'member_id': member.id,
-                'date': today_month,
-                'expected_amount': prod_config.amount if prod_config else amount,
-                'currency_id': member.currency_id.id or (prod_config.currency_id.id if prod_config else request.env.company.currency_id.id),
-            })
+            return send_json({'code': 'FORBIDDEN', 'message': 'Only active members can make contributions.'}, status=403)
 
         provider = request.env['payment.provider'].sudo().search([('code', '=', 'waafipay'), ('state', '!=', 'disabled')], limit=1)
         if not provider:
@@ -561,33 +600,92 @@ class SaamiApiController(http.Controller):
         if payment_method not in provider.payment_method_ids:
             provider.payment_method_ids = [(4, payment_method.id)]
 
-        reference = f"CONTR-{member.name}-{fields.Datetime.now().strftime('%Y%m%d%H%M%S')}"
+        purpose_key = 'contribution' if contribution_category == 'for_profit' else 'charity'
+        prod_config = request.env['saami.product'].sudo().search([('purpose', '=', purpose_key), ('is_active', '=', True)], limit=1)
+        if not prod_config or not prod_config.product_id:
+            return send_json({'code': 'CONFIG_ERROR', 'message': f"No active Saami Product configured for purpose '{purpose_key}'."}, status=500)
+
+        today = fields.Date.today()
+        tracker = False
+        if contribution_category == 'for_profit':
+            try:
+                is_allowed, cap_status = request.env['saami.contribution.transaction'].sudo()._check_for_profit_cap(member, amount, lock=True)
+            except UserError as e:
+                return send_json({'code': 'CONFIG_ERROR', 'message': str(e)}, status=500)
+
+            if not is_allowed:
+                return send_json({
+                    'code': 'OWNERSHIP_CAP_EXCEEDED',
+                    'message': (
+                        f"Contribution of {amount:.2f} exceeds your maximum allowed ownership limit. "
+                        f"Maximum additional For-Profit contribution allowed is {cap_status['max_allowed_additional']:.2f}."
+                    ),
+                    'max_allowed_additional': cap_status['max_allowed_additional'],
+                    'cooperative_total_capital': cap_status['total_capital'],
+                    'member_capital': cap_status['member_capital'],
+                    'ownership_percentage': cap_status['ownership_percentage'],
+                }, status=400)
+
+            today_month = today.replace(day=1)
+            Tracker = request.env['saami.contribution.tracker'].sudo()
+            tracker = Tracker.search([('member_id', '=', member.id), ('date', '=', today_month)], limit=1)
+            if not tracker:
+                tracker = Tracker.create({
+                    'member_id': member.id,
+                    'date': today_month,
+                    'expected_amount': prod_config.amount,
+                    'currency_id': member.currency_id.id or prod_config.currency_id.id,
+                })
+
+            saami_purpose = 'monthly_contribution'
+            ref_prefix = 'CONTR'
+            desc = f"Saami Capital Contribution - {member.name}"
+            effective_date = (today + relativedelta(months=1)).replace(day=1)
+        else:
+            saami_purpose = 'charity_contribution'
+            ref_prefix = 'CHAR'
+            desc = f"Saami Charity Contribution - {member.name}"
+            effective_date = today
+
+        fee_pct, fee_amount, total_payable = provider._waafipay_compute_fee(amount)
+        reference = f"{ref_prefix}-{member.name}-{fields.Datetime.now().strftime('%Y%m%d%H%M%S')}"
         tx = request.env['payment.transaction'].sudo().create({
-            'amount': amount,
+            'amount': total_payable,
             'currency_id': member.currency_id.id,
             'provider_id': provider.id,
             'payment_method_id': payment_method.id,
             'reference': reference,
             'partner_id': user.partner_id.id,
-            'saami_tracker_id': tracker.id,
-            'saami_payment_purpose': 'monthly_contribution',
+            'saami_member_id': member.id,
+            'saami_tracker_id': tracker.id if tracker else False,
+            'saami_payment_purpose': saami_purpose,
+            'saami_contribution_category': contribution_category,
             'saami_payer_phone': phone,
+            'saami_base_amount': amount,
+            'saami_processing_fee_percentage': fee_pct,
+            'saami_processing_fee_amount': fee_amount,
             'operation': 'offline',
         })
 
-        res = tx._waafipay_create_ussd_push(phone, description=f"Saami Capital Contribution - {member.name}")
+        res = tx._waafipay_create_ussd_push(phone, description=desc)
         return send_json({
             'code': 'SUCCESS' if res.get('success') else 'PAYMENT_FAILED',
             'result': res,
             'payer_phone': phone,
+            'contribution_category': contribution_category,
+            'effective_date': str(effective_date),
+            'base_amount': amount,
+            'processing_fee_percentage': fee_pct,
+            'processing_fee_amount': fee_amount,
+            'total_charged': total_payable,
             'created_at': tx.create_date.strftime('%Y-%m-%d %H:%M:%S') if tx.create_date else None,
-            'period': tracker.month_name or (tracker.date.strftime('%B %Y') if tracker.date else None),
+            'period': (tracker.month_name or (tracker.date.strftime('%B %Y') if tracker.date else None)) if tracker else None,
             'tracker': {
                 'month': tracker.month_name,
                 'expected': tracker.expected_amount,
                 'actual_paid': tracker.actual_amount,
                 'status': tracker.state,
-            }
+            } if tracker else None,
         }, status=200 if res.get('success') else 400)
 
     # -------------------------------------------------------------------------
@@ -611,12 +709,19 @@ class SaamiApiController(http.Controller):
         if app:
             conditions.append(('application_id', '=', app.id))
 
+        category_filter = (request.httprequest.args.get('category') or '').strip()
+        if category_filter and category_filter not in ('for_profit', 'for_charity'):
+            return send_json({'code': 'VALIDATION_ERROR', 'message': "category filter must be 'for_profit' or 'for_charity'."}, status=400)
+
         if len(conditions) == 1:
             domain = conditions
         elif len(conditions) == 2:
             domain = ['|'] + conditions
         else:
             domain = ['|', '|'] + conditions
+
+        if category_filter:
+            domain = ['&', ('contribution_category', '=', category_filter)] + domain
 
         transactions = Tx.search(domain, order='date desc, id desc')
 
@@ -626,9 +731,13 @@ class SaamiApiController(http.Controller):
                 'id': t.id,
                 'reference': t.name,
                 'date': str(t.date),
+                'effective_date': str(t.effective_date) if t.effective_date else None,
                 'created_at': t.create_date.strftime('%Y-%m-%d %H:%M:%S') if t.create_date else None,
                 'type': t.transaction_type,
                 'type_label': dict(t._fields['transaction_type'].selection).get(t.transaction_type),
+                'contribution_category': t.contribution_category or None,
+                'entry_kind': t.entry_kind,
+                'reason': t.reason or None,
                 'amount': t.amount,
                 'processing_fee_percentage': t.processing_fee_percentage or 0.0,
                 'processing_fee_amount': t.processing_fee_amount or 0.0,
@@ -677,10 +786,21 @@ class SaamiApiController(http.Controller):
                 'currency': trk.currency_id.symbol or trk.currency_id.name,
             })
 
+        cap_status = None
+        try:
+            cap_status = request.env['saami.contribution.transaction'].sudo()._compute_member_cap_status(member, lock=False)
+        except UserError:
+            cap_status = None
+
         return send_json({
             'code': 'SUCCESS',
             'member_number': member.name,
             'total_contributions': member.total_contributions,
+            'for_profit_capital': round(float(member.for_profit_capital or 0.0), 2),
+            'charity_contributions_total': round(float(member.charity_contributions_total or 0.0), 2),
+            'cooperative_total_capital': cap_status['total_capital'] if cap_status else None,
+            'ownership_percentage': cap_status['ownership_percentage'] if cap_status else None,
+            'max_allowed_additional': cap_status['max_allowed_additional'] if cap_status else None,
             'currency': member.currency_id.symbol or member.currency_id.name,
             'trackers': tracker_list,
         }, status=200)
