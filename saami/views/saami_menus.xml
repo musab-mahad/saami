@@ -60,6 +60,13 @@
               action="action_saami_charity_contributions"
               sequence="30"/>
 
+    <!-- Profit Allocations Menu (under Contributions) -->
+    <menuitem id="menu_saami_profit_distribution"
+              name="Profit Allocations"
+              parent="menu_saami_contributions"
+              action="action_saami_profit_distribution"
+              sequence="40"/>
+
     <!-- Configuration Submenu -->
     <menuitem id="menu_saami_configuration"
               name="Configuration"

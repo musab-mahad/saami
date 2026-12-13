@@ -16,3 +16,4 @@ access_saami_withdrawal_wizard_user,saami.withdrawal.wizard.user,model_saami_wit
 access_saami_profit_distribution_user,saami.profit.distribution.user,model_saami_profit_distribution,base.group_user,1,1,1,1
 access_saami_profit_distribution_line_user,saami.profit.distribution.line.user,model_saami_profit_distribution_line,base.group_user,1,1,1,1
 access_saami_profit_distribution_line_portal,saami.profit.distribution.line.portal,model_saami_profit_distribution_line,base.group_portal,1,0,0,0
+access_saami_profit_payout_wizard_user,saami.profit.payout.wizard.user,model_saami_profit_payout_wizard,base.group_user,1,1,1,1

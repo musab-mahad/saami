@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_saami_profit_distribution_list" model="ir.ui.view">
+        <field name="name">saami.profit.distribution.list</field>
+        <field name="model">saami.profit.distribution</field>
+        <field name="arch" type="xml">
+            <list string="Profit Allocations">
+                <field name="name"/>
+                <field name="period_start"/>
+                <field name="period_end"/>
+                <field name="member_count"/>
+                <field name="total_profit" widget="monetary"/>
+                <field name="allocated_total" widget="monetary"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="state" widget="badge"
+                       decoration-info="state in ('draft', 'calculating')"
+                       decoration-warning="state == 'computed'"
+                       decoration-success="state == 'allocated'"
+                       decoration-muted="state == 'cancelled'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_saami_profit_distribution_form" model="ir.ui.view">
+        <field name="name">saami.profit.distribution.form</field>
+        <field name="model">saami.profit.distribution</field>
+        <field name="arch" type="xml">
+            <form string="Profit Allocation Run">
+                <header>
+                    <button name="action_load_and_compute" type="object" string="Load / Recalculate Members"
+                            class="btn-secondary" invisible="state not in ('draft', 'computed')"/>
+                    <button name="action_distribute_profit" type="object" string="Distribute Profit"
+                            class="btn-secondary" invisible="state != 'computed'"/>
+                    <button name="action_allocate" type="object" string="Validate &amp; Post"
+                            class="btn-primary" invisible="state != 'computed'"
+                            confirm="This will post the accounting Journal Entry and lock this profit distribution. Continue?"/>
+                    <button name="action_cancel" type="object" string="Cancel"
+                            invisible="state in ('allocated', 'cancelled')"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,computed,allocated"/>
+                </header>
+                <sheet>
+                    <field name="currency_id" invisible="1"/>
+                    <field name="move_id" invisible="1"/>
+                    <div class="oe_button_box" name="button_box">
+                        <button class="oe_stat_button" icon="fa-users" readonly="1">
+                            <field name="member_count" widget="statinfo" string="Members"/>
+                        </button>
+                        <button name="action_view_journal_entry" type="object" class="oe_stat_button"
+                                icon="fa-book" invisible="not move_id">
+                            <span class="o_stat_text">Journal Entry</span>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="name" string="Distribution Reference"/>
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Profit Period">
+                            <field name="period_start" readonly="state in ('allocated', 'cancelled')"/>
+                            <field name="period_end" readonly="state in ('allocated', 'cancelled')"/>
+                            <field name="allocation_date" readonly="state in ('allocated', 'cancelled')"/>
+                        </group>
+                        <group string="Profit &amp; Summary">
+                            <field name="total_profit" widget="monetary" readonly="state in ('allocated', 'cancelled')"/>
+                            <field name="total_points" readonly="1"/>
+                            <field name="point_value" readonly="1"/>
+                            <field name="allocated_total" widget="monetary" readonly="1"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Member Allocations" name="allocations">
+                            <field name="line_ids" readonly="1" options="{'no_open': True}">
+                                <list string="Member Allocations" create="0" edit="0">
+                                    <field name="currency_id" column_invisible="True"/>
+                                    <field name="member_id"/>
+                                    <button name="action_open_member" type="object" icon="fa-external-link" title="Open Member Profile"/>
+                                    <field name="capital_at_close" widget="monetary" sum="Total Capital"/>
+                                    <field name="points" sum="Total Points"/>
+                                    <field name="share_percentage" sum="Total Share %"/>
+                                    <field name="allocated_profit" widget="monetary" sum="Total Profit"/>
+                                    <field name="paid_amount" widget="monetary" optional="show"/>
+                                    <field name="remaining_amount" widget="monetary" optional="show"/>
+                                    <field name="payout_state" widget="badge"
+                                           decoration-warning="payout_state == 'unpaid'"
+                                           decoration-success="payout_state == 'paid'"
+                                           decoration-info="payout_state == 'reinvested'"/>
+                                    <button name="action_open_payout_wizard" type="object" string="Pay Out"
+                                            class="btn-primary btn-sm me-1"
+                                            invisible="parent.state != 'allocated' or payout_state != 'unpaid' or remaining_amount &lt;= 0"/>
+                                    <button name="action_reinvest_profit" type="object" string="Reinvest"
+                                            class="btn-secondary btn-sm"
+                                            invisible="parent.state != 'allocated' or payout_state != 'unpaid' or remaining_amount &lt;= 0"
+                                            confirm="Reinvest this member's profit into their For-Profit share capital?"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_saami_profit_distribution" model="ir.actions.act_window">
+        <field name="name">Profit Allocations</field>
+        <field name="res_model">saami.profit.distribution</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Create a new Profit Allocation run.
+            </p>
+            <p>
+                Load eligible members, enter the period profit, preview points and shares, and post the allocation Journal Entry.
+            </p>
+        </field>
+    </record>
+</odoo>

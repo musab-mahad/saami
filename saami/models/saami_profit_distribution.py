@@ -342,6 +342,19 @@ class SaamiProfitDistribution(models.Model):
                 raise UserError(_("Cannot cancel an allocated profit distribution. Reverse its Journal Entry first."))
             rec.state = 'cancelled'
 
+    def action_view_journal_entry(self):
+        self.ensure_one()
+        if not self.move_id:
+            raise UserError(_("No Journal Entry has been posted for this distribution yet."))
+        return {
+            'name': _('Allocation Journal Entry'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'account.move',
+            'view_mode': 'form',
+            'res_id': self.move_id.id,
+            'target': 'current',
+        }
+
 
 class SaamiProfitDistributionLine(models.Model):
     _name = 'saami.profit.distribution.line'
@@ -439,3 +452,110 @@ class SaamiProfitDistributionLine(models.Model):
     def _compute_remaining_amount(self):
         for rec in self:
             rec.remaining_amount = round((rec.allocated_profit or 0.0) - (rec.paid_amount or 0.0), 2)
+
+    def action_open_member(self):
+        self.ensure_one()
+        return {
+            'name': _('Member Profile'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'saami.member',
+            'view_mode': 'form',
+            'res_id': self.member_id.id,
+            'target': 'current',
+        }
+
+    def action_open_payout_wizard(self):
+        self.ensure_one()
+        if self.distribution_id.state != 'allocated':
+            raise UserError(_("Profit can only be paid out after the distribution is Allocated & Posted."))
+        if self.payout_state != 'unpaid' or self.remaining_amount <= 0.0:
+            raise UserError(_("This profit line has no unpaid balance remaining."))
+        return {
+            'name': _('Pay Out Member Profit'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'saami.profit.payout.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'default_line_id': self.id},
+        }
+
+    def action_reinvest_profit(self):
+        """Reinvest unpaid profit into member's For-Profit share capital (subject to ownership cap)."""
+        self.ensure_one()
+        if self.distribution_id.state != 'allocated':
+            raise UserError(_("Profit can only be reinvested after the distribution is Allocated & Posted."))
+        if self.payout_state != 'unpaid' or self.remaining_amount <= 0.0:
+            raise UserError(_("This profit line has no unpaid balance remaining."))
+
+        amount = round(float(self.remaining_amount), 2)
+        Tx = self.env['saami.contribution.transaction'].sudo()
+        Tx._validate_for_profit_cap(self.member_id, amount, lock=True)
+
+        _equity_acc, payable_acc, journal = self.distribution_id._get_accounting_config()
+        contrib_prod = self.env['saami.product'].sudo().search([
+            ('purpose', '=', 'contribution'),
+            ('is_active', '=', True),
+        ], limit=1)
+        if not contrib_prod or not contrib_prod.product_id:
+            raise UserError(_("No active Saami Product configured for purpose 'contribution'."))
+
+        capital_acc = (
+            contrib_prod.product_id.property_account_income_id
+            or contrib_prod.product_id.categ_id.property_account_income_categ_id
+        )
+        if not capital_acc:
+            raise UserError(_(
+                "No Income / Capital account configured on product '%s' or its category.",
+                contrib_prod.product_id.display_name,
+            ))
+
+        today = fields.Date.context_today(self)
+        label = f"Profit Reinvestment - {self.distribution_id.name} ({self.member_id.name})"
+        move = self.env['account.move'].sudo().create({
+            'move_type': 'entry',
+            'journal_id': journal.id,
+            'date': today,
+            'ref': label,
+            'line_ids': [
+                (0, 0, {
+                    'account_id': payable_acc.id,
+                    'partner_id': self.partner_id.id if self.partner_id else False,
+                    'name': label,
+                    'debit': amount,
+                    'credit': 0.0,
+                }),
+                (0, 0, {
+                    'account_id': capital_acc.id,
+                    'partner_id': self.partner_id.id if self.partner_id else False,
+                    'name': label,
+                    'debit': 0.0,
+                    'credit': amount,
+                }),
+            ],
+        })
+        move.action_post()
+
+        tx = Tx.create({
+            'member_id': self.member_id.id,
+            'partner_id': self.partner_id.id if self.partner_id else False,
+            'transaction_type': 'additional_capital',
+            'contribution_category': 'for_profit',
+            'entry_kind': 'deposit',
+            'date': today,
+            'amount': amount,
+            'total_charged': amount,
+            'currency_id': self.currency_id.id,
+            'payment_method': 'profit_reinvestment',
+            'external_reference': move.name,
+            'reason': label,
+            'state': 'paid',
+        })
+
+        self.write({
+            'paid_amount': self.allocated_profit,
+            'payout_state': 'reinvested',
+            'reinvest_transaction_id': tx.id,
+            'reinvest_move_id': move.id,
+        })
+        self.member_id._recompute_profit_totals()
+        return True
