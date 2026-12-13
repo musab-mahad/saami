@@ -97,6 +97,20 @@ class SaamiMember(models.Model):
         store=True,
         currency_field='currency_id',
     )
+    for_profit_capital = fields.Monetary(
+        string='For-Profit Capital',
+        currency_field='currency_id',
+        readonly=True,
+        copy=False,
+        help="Net For-Profit share capital from paid ledger transactions (deposits + withdrawals + adjustments).",
+    )
+    charity_contributions_total = fields.Monetary(
+        string='Charity Contributions',
+        currency_field='currency_id',
+        readonly=True,
+        copy=False,
+        help="Total For-Charity contributions from paid ledger transactions (excluded from share capital and ownership cap).",
+    )
     invoice_count = fields.Integer(string='Invoices Count', compute='_compute_invoice_count')
     currency_id = fields.Many2one(
         'res.currency',
@@ -153,6 +167,30 @@ class SaamiMember(models.Model):
     def _compute_total_contributions(self):
         for rec in self:
             rec.total_contributions = sum(rec.tracker_ids.mapped('actual_amount'))
+
+    def _recompute_capital_totals(self):
+        """Recompute stored for_profit_capital and charity_contributions_total using a single SQL _read_group."""
+        if not self:
+            return
+        grouped = self.env['saami.contribution.transaction'].sudo()._read_group(
+            domain=[
+                ('member_id', 'in', self.ids),
+                ('state', '=', 'paid'),
+                ('contribution_category', 'in', ('for_profit', 'for_charity')),
+            ],
+            groupby=['member_id', 'contribution_category'],
+            aggregates=['amount:sum'],
+        )
+        totals = {mid: {'for_profit': 0.0, 'for_charity': 0.0} for mid in self.ids}
+        for member, category, total_amt in grouped:
+            if member and category in ('for_profit', 'for_charity'):
+                totals[member.id][category] = float(total_amt or 0.0)
+        for rec in self:
+            vals = totals.get(rec.id, {'for_profit': 0.0, 'for_charity': 0.0})
+            rec.sudo().write({
+                'for_profit_capital': vals['for_profit'],
+                'charity_contributions_total': vals['for_charity'],
+            })
 
     def _compute_invoice_count(self):
         Move = self.env['account.move']

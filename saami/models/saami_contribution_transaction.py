@@ -1,5 +1,27 @@
 # -*- coding: utf-8 -*-
 from odoo import models, fields, api, _
+from odoo.exceptions import UserError
+from dateutil.relativedelta import relativedelta
+
+
+IMMUTABLE_LEDGER_FIELDS = {
+    'member_id',
+    'application_id',
+    'partner_id',
+    'transaction_type',
+    'contribution_category',
+    'entry_kind',
+    'date',
+    'effective_date',
+    'amount',
+    'currency_id',
+    'processing_fee_percentage',
+    'processing_fee_amount',
+    'total_charged',
+    'invoice_id',
+    'payment_id',
+    'external_reference',
+}
 
 
 class SaamiContributionTransaction(models.Model):
@@ -59,11 +81,40 @@ class SaamiContributionTransaction(models.Model):
         ('registration_fee', 'Registration Fee'),
         ('additional_capital', 'Additional Capital Contribution'),
     ], string='Transaction Type', default='monthly_contribution', required=True, tracking=True)
+    contribution_category = fields.Selection([
+        ('for_profit', 'For Profit'),
+        ('for_charity', 'For Charity'),
+    ], string='Contribution Category', index=True, tracking=True)
+    entry_kind = fields.Selection([
+        ('deposit', 'Deposit'),
+        ('withdrawal', 'Withdrawal'),
+        ('adjustment', 'Adjustment'),
+    ], string='Entry Kind', default='deposit', required=True, tracking=True)
 
     date = fields.Date(
         string='Payment Date',
         default=fields.Date.context_today,
         required=True,
+        tracking=True,
+    )
+    effective_date = fields.Date(
+        string='Effective Date',
+        compute='_compute_effective_date',
+        store=True,
+        readonly=False,
+        index=True,
+        tracking=True,
+        help="Date from which this contribution starts earning profit points (1st of the following month for For-Profit deposits, or exact date for withdrawals).",
+    )
+    related_transaction_id = fields.Many2one(
+        'saami.contribution.transaction',
+        string='Related Ledger Line',
+        copy=False,
+        ondelete='restrict',
+        help="Original transaction referenced by a reversal, withdrawal, or adjustment.",
+    )
+    reason = fields.Char(
+        string='Reason / Notes',
         tracking=True,
     )
     amount = fields.Monetary(
@@ -139,12 +190,65 @@ class SaamiContributionTransaction(models.Model):
         ('uniq_transaction_reference', 'unique(name)', 'Transaction Reference must be unique!'),
     ]
 
+    def _auto_init(self):
+        res = super()._auto_init()
+        self.env.cr.execute("""
+            CREATE INDEX IF NOT EXISTS idx_saami_tx_profit_ledger
+            ON saami_contribution_transaction (state, contribution_category, member_id, effective_date);
+        """)
+        self.env.cr.execute("""
+            CREATE INDEX IF NOT EXISTS idx_saami_tx_category_date
+            ON saami_contribution_transaction (state, contribution_category, date);
+        """)
+        return res
+
+    @api.depends('date', 'entry_kind', 'contribution_category', 'transaction_type')
+    def _compute_effective_date(self):
+        for tx in self:
+            if tx.transaction_type == 'registration_fee' or not tx.date:
+                tx.effective_date = False
+            elif tx.entry_kind == 'deposit' and tx.contribution_category == 'for_profit':
+                tx.effective_date = (tx.date + relativedelta(months=1)).replace(day=1)
+            else:
+                tx.effective_date = tx.date
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
             if vals.get('name', _('New')) == _('New'):
                 vals['name'] = self.env['ir.sequence'].next_by_code('saami.contribution.transaction') or _('New')
-        return super().create(vals_list)
+        records = super().create(vals_list)
+        paid_members = records.filtered(lambda r: r.state == 'paid' and r.member_id).mapped('member_id')
+        if paid_members:
+            paid_members._recompute_capital_totals()
+        return records
+
+    def write(self, vals):
+        if IMMUTABLE_LEDGER_FIELDS.intersection(vals.keys()):
+            paid_recs = self.filtered(lambda r: r.state == 'paid')
+            if paid_recs:
+                raise UserError(_(
+                    "Paid ledger transactions are immutable and cannot be modified (%s). "
+                    "Create an adjustment or withdrawal line instead."
+                ) % ', '.join(paid_recs.mapped('name')))
+        old_states = {r.id: r.state for r in self}
+        res = super().write(vals)
+        if 'state' in vals or 'amount' in vals or 'contribution_category' in vals or 'member_id' in vals:
+            affected_members = self.filtered(
+                lambda r: r.member_id and (r.state == 'paid' or old_states.get(r.id) == 'paid')
+            ).mapped('member_id')
+            if affected_members:
+                affected_members._recompute_capital_totals()
+        return res
+
+    def unlink(self):
+        paid_recs = self.filtered(lambda r: r.state == 'paid')
+        if paid_recs:
+            raise UserError(_(
+                "Paid ledger transactions cannot be deleted (%s). "
+                "Create an adjustment or withdrawal line instead."
+            ) % ', '.join(paid_recs.mapped('name')))
+        return super().unlink()
 
     def _send_contribution_paid_email(self):
         """Send email receipt for capital contribution (async via queue_job)."""
