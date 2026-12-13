@@ -7,14 +7,14 @@
         <field name="arch" type="xml">
             <list string="Contribution Transactions" default_order="date desc, id desc">
                 <field name="name"/>
-                <field name="date"/>
+                <field name="date" width="140px"/>
                 <field name="member_id"/>
                 <field name="partner_id" optional="show"/>
                 <field name="application_id" optional="hide"/>
                 <field name="transaction_type" widget="badge"/>
                 <field name="contribution_category" widget="badge" optional="show" decoration-info="contribution_category == 'for_profit'" decoration-warning="contribution_category == 'for_charity'"/>
                 <field name="entry_kind" optional="show"/>
-                <field name="effective_date" optional="show"/>
+                <field name="effective_date" optional="show" width="150px"/>
                 <field name="payment_method"/>
                 <field name="external_reference"/>
                 <field name="amount" widget="monetary" sum="Total Amount" width="150px"/>
