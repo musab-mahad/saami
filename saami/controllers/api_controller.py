@@ -543,12 +543,28 @@ class SaamiApiController(http.Controller):
         except UserError as e:
             return send_json({'code': 'CONFIG_ERROR', 'message': str(e)}, status=500)
 
+        request.env.cr.execute("""
+            SELECT COALESCE(SUM(amount), 0.0)
+            FROM saami_contribution_transaction
+            WHERE state = 'paid' AND contribution_category = 'for_charity'
+        """)
+        cooperative_total_charity = round(float(request.env.cr.fetchone()[0] or 0.0), 2)
+
+        contrib_prod = request.env['saami.product'].sudo().search([
+            ('purpose', '=', 'contribution'),
+            ('is_active', '=', True),
+        ], limit=1)
+        if not contrib_prod:
+            return send_json({'code': 'CONFIG_ERROR', 'message': "No active Saami Product configured for purpose 'contribution'."}, status=500)
+
         return send_json({
             'code': 'SUCCESS',
             'cooperative_total_capital': cap_status['total_capital'],
+            'cooperative_total_charity': cooperative_total_charity,
             'member_capital': cap_status['member_capital'],
             'member_charity_total': round(float(member.charity_contributions_total or 0.0), 2),
             'ownership_percentage': cap_status['ownership_percentage'],
+            'monthly_expected_amount': round(float(contrib_prod.amount or 0.0), 2),
             'cap_policy': {
                 'fixed_max_amount': cap_status['fixed_max'],
                 'max_percentage': cap_status['max_percentage'],
@@ -850,4 +866,88 @@ class SaamiApiController(http.Controller):
             'currency': member.currency_id.symbol or member.currency_id.name,
             'count': len(profits),
             'profits': profits,
+        }, status=200)
+
+    # -------------------------------------------------------------------------
+    # 7. REINVEST ALLOCATED PROFIT INTO FOR-PROFIT CAPITAL
+    # -------------------------------------------------------------------------
+    @http.route('/api/saami/profits/reinvest', type='http', auth='none', methods=['POST', 'OPTIONS'], csrf=False)
+    @require_jwt
+    def reinvest_profit(self, user):
+        """
+        Reinvest an unpaid allocated profit distribution line into the member's
+        For-Profit share capital (enforces ownership cap and creates accounting clearing JE).
+        """
+        data = get_json_body()
+        profit_line_id = data.get('profit_line_id')
+        if not profit_line_id:
+            return send_json({'code': 'VALIDATION_ERROR', 'message': 'profit_line_id is required.'}, status=400)
+
+        try:
+            profit_line_id = int(profit_line_id)
+        except (TypeError, ValueError):
+            return send_json({'code': 'VALIDATION_ERROR', 'message': 'profit_line_id must be a valid integer.'}, status=400)
+
+        member = request.env['saami.member'].sudo().search([('partner_id', '=', user.partner_id.id)], limit=1)
+        if not member:
+            return send_json({'code': 'NOT_FOUND', 'message': 'No member profile found for this account.'}, status=404)
+        if member.state != 'active':
+            return send_json({'code': 'FORBIDDEN', 'message': 'Only active members can reinvest profits.'}, status=403)
+
+        line = request.env['saami.profit.distribution.line'].sudo().browse(profit_line_id).exists()
+        if not line or line.member_id.id != member.id:
+            return send_json({'code': 'NOT_FOUND', 'message': 'Profit allocation line not found for this member.'}, status=404)
+
+        if line.distribution_id.state != 'allocated':
+            return send_json({'code': 'VALIDATION_ERROR', 'message': 'Profit distribution is not allocated yet.'}, status=400)
+        if line.payout_state != 'unpaid' or line.remaining_amount <= 0.0:
+            return send_json({'code': 'ALREADY_PAID', 'message': 'This profit allocation has already been paid or reinvested.'}, status=400)
+
+        amount = round(float(line.remaining_amount), 2)
+        is_allowed, cap_status = request.env['saami.contribution.transaction'].sudo()._check_for_profit_cap(
+            member, amount, lock=True
+        )
+        if not is_allowed:
+            return send_json({
+                'code': 'OWNERSHIP_CAP_EXCEEDED',
+                'message': (
+                    f"Reinvesting {amount:.2f} exceeds your maximum allowed ownership limit. "
+                    f"Maximum additional For-Profit contribution allowed is {cap_status['max_allowed_additional']:.2f}."
+                ),
+                'max_allowed_additional': cap_status['max_allowed_additional'],
+                'cooperative_total_capital': cap_status['total_capital'],
+                'member_capital': cap_status['member_capital'],
+                'ownership_percentage': cap_status['ownership_percentage'],
+            }, status=400)
+
+        try:
+            line.action_reinvest_profit()
+        except UserError as e:
+            return send_json({'code': 'CONFIG_ERROR', 'message': str(e)}, status=500)
+
+        tx = line.reinvest_transaction_id
+        return send_json({
+            'code': 'SUCCESS',
+            'message': 'Profit reinvested into For-Profit capital successfully.',
+            'profit_line': {
+                'id': line.id,
+                'distribution_ref': line.distribution_id.name,
+                'allocated_profit': round(float(line.allocated_profit or 0.0), 2),
+                'paid_amount': round(float(line.paid_amount or 0.0), 2),
+                'remaining_amount': round(float(line.remaining_amount or 0.0), 2),
+                'payout_state': line.payout_state,
+            },
+            'reinvestment_transaction': {
+                'id': tx.id,
+                'reference': tx.name,
+                'amount': round(float(tx.amount or 0.0), 2),
+                'date': str(tx.date),
+                'effective_date': str(tx.effective_date) if tx.effective_date else None,
+            } if tx else None,
+            'member_summary': {
+                'for_profit_capital': round(float(member.for_profit_capital or 0.0), 2),
+                'total_profit_earned': round(float(member.total_profit_earned or 0.0), 2),
+                'total_profit_paid': round(float(member.total_profit_paid or 0.0), 2),
+                'profit_balance_unpaid': round(float(member.profit_balance_unpaid or 0.0), 2),
+            },
         }, status=200)
