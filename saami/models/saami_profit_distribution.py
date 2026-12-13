@@ -192,6 +192,7 @@ class SaamiProfitDistribution(models.Model):
         if not self.total_points or self.total_points <= 0.0:
             raise UserError(_("Total points must be greater than zero before distributing profit."))
 
+        self.env.flush_all()
         self.env.cr.execute("""
             UPDATE saami_profit_distribution_line
             SET
@@ -310,6 +311,7 @@ class SaamiProfitDistribution(models.Model):
             'move_id': move.id,
             'state': 'allocated',
         })
+        self.env.flush_all()
 
         # Bulk-update total_profit_earned on all affected members in a single SQL pass
         self.env.cr.execute("""

@@ -62,13 +62,20 @@ class TestContributionsAndProfits(TransactionCase):
             if sp and sp.product_id and not sp.product_id.property_account_income_id:
                 sp.product_id.property_account_income_id = cls.income_account
 
+        cls.country = cls.env.ref('base.so', raise_if_not_found=False) or cls.env['res.country'].search([], limit=1)
+
         # Create test partners & members
         cls.partner_a = cls.env['res.partner'].create({'name': 'Test Member A', 'phone': '252610000001'})
         cls.member_a = cls.env['saami.member'].create({
             'name': 'MEM-TEST-A',
             'partner_id': cls.partner_a.id,
             'first_name': 'Member',
+            'middle_name': 'Test',
             'last_name': 'A',
+            'mother_name': 'Mother A',
+            'date_of_birth': date(1990, 1, 1),
+            'gender': 'male',
+            'country_id': cls.country.id,
             'state': 'active',
         })
         cls.partner_b = cls.env['res.partner'].create({'name': 'Test Member B', 'phone': '252610000002'})
@@ -76,7 +83,12 @@ class TestContributionsAndProfits(TransactionCase):
             'name': 'MEM-TEST-B',
             'partner_id': cls.partner_b.id,
             'first_name': 'Member',
+            'middle_name': 'Test',
             'last_name': 'B',
+            'mother_name': 'Mother B',
+            'date_of_birth': date(1992, 5, 15),
+            'gender': 'female',
+            'country_id': cls.country.id,
             'state': 'active',
         })
 

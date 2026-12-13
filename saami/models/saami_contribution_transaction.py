@@ -296,6 +296,7 @@ class SaamiContributionTransaction(models.Model):
         if lock:
             self.env.cr.execute("SELECT pg_advisory_xact_lock(hashtext('saami_for_profit_cap'))")
 
+        self.env.flush_all()
         ICP = self.env['ir.config_parameter'].sudo()
         fixed_max = float(ICP.get_param('saami.cap_fixed_amount') or 0.0)
         cap_percentage = float(ICP.get_param('saami.cap_percentage') or 0.0)
@@ -374,6 +375,7 @@ class SaamiContributionTransaction(models.Model):
         if not period_start or not period_end or period_end < period_start:
             raise UserError(_("Invalid profit period: period_end must be on or after period_start."))
 
+        self.env.flush_all()
         params = [period_end]
         member_filter_sql = ""
         if member_ids:
