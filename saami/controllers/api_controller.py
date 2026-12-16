@@ -566,10 +566,9 @@ class SaamiApiController(http.Controller):
             'ownership_percentage': cap_status['ownership_percentage'],
             'monthly_expected_amount': round(float(contrib_prod.amount or 0.0), 2),
             'cap_policy': {
-                'fixed_max_amount': cap_status['fixed_max'],
+                'placeholder_capital': cap_status['placeholder_capital'],
+                'effective_capital': cap_status['effective_capital'],
                 'max_percentage': cap_status['max_percentage'],
-                'remaining_fixed': cap_status['remaining_fixed'],
-                'remaining_percentage': cap_status['remaining_percentage'],
                 'active_mode': cap_status['active_mode'],
                 'max_allowed_additional': cap_status['max_allowed_additional'],
             },
@@ -808,6 +807,13 @@ class SaamiApiController(http.Controller):
         except UserError:
             cap_status = None
 
+        request.env.cr.execute("""
+            SELECT COALESCE(SUM(amount), 0.0)
+            FROM saami_contribution_transaction
+            WHERE state = 'paid' AND contribution_category = 'for_charity'
+        """)
+        cooperative_total_charity = round(float(request.env.cr.fetchone()[0] or 0.0), 2)
+
         return send_json({
             'code': 'SUCCESS',
             'member_number': member.name,
@@ -815,6 +821,7 @@ class SaamiApiController(http.Controller):
             'for_profit_capital': round(float(member.for_profit_capital or 0.0), 2),
             'charity_contributions_total': round(float(member.charity_contributions_total or 0.0), 2),
             'cooperative_total_capital': cap_status['total_capital'] if cap_status else None,
+            'cooperative_total_charity': cooperative_total_charity,
             'ownership_percentage': cap_status['ownership_percentage'] if cap_status else None,
             'max_allowed_additional': cap_status['max_allowed_additional'] if cap_status else None,
             'currency': member.currency_id.symbol or member.currency_id.name,

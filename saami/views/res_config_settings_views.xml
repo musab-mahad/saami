@@ -31,10 +31,10 @@
                         </setting>
                     </block>
                     <block title="Ownership Cap Policy" id="saami_ownership_cap_settings">
-                        <setting string="Fixed Max Member Capital" help="Fixed maximum For-Profit share capital a single member can hold. The system automatically uses whichever limit is higher between this amount and the percentage limit.">
+                        <setting string="Placeholder Cooperative Capital (For-Profit)" help="Placeholder total For-Profit capital used until actual cooperative For-Profit capital grows beyond it.">
                             <field name="saami_cap_fixed_amount" class="oe_inline"/>
                         </setting>
-                        <setting string="Max Ownership Percentage (%)" help="Maximum percentage of total cooperative For-Profit capital a single member can own (e.g., 5.0 for 5%).">
+                        <setting string="Max Ownership Percentage (%)" help="Maximum percentage of cooperative For-Profit capital (placeholder or actual, whichever is larger) a single member can own (e.g., 2.0 for 2%).">
                             <field name="saami_cap_percentage" class="oe_inline"/>
                             <span class="ms-1">%</span>
                         </setting>

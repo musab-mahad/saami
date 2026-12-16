@@ -14,10 +14,10 @@ class TestContributionsAndProfits(TransactionCase):
         cls.env = cls.env(context=dict(cls.env.context, tracking_disable=True))
         cls.currency = cls.env.company.currency_id
 
-        # Configure ownership cap settings
+        # Configure ownership cap settings (placeholder = 100,000, pct = 2% -> 2,000 max per member)
         ICP = cls.env['ir.config_parameter'].sudo()
-        ICP.set_param('saami.cap_fixed_amount', '6000.0')
-        ICP.set_param('saami.cap_percentage', '5.0')
+        ICP.set_param('saami.cap_fixed_amount', '100000.0')
+        ICP.set_param('saami.cap_percentage', '2.0')
 
         # Ensure profit distribution accounting accounts & journal exist
         cls.equity_account = cls.env['account.account'].search([
@@ -135,23 +135,24 @@ class TestContributionsAndProfits(TransactionCase):
     def test_02_dynamic_ownership_cap_and_charity_exemption(self):
         Tx = self.env['saami.contribution.transaction'].sudo()
 
-        # Empty fund (or existing baseline) -> fixed cap (6000) governs
+        # Baseline: actual total_capital <= placeholder (100,000) -> 2% of 100,000 = 2,000
         status = Tx._compute_member_cap_status(self.member_a, lock=False)
         base_total = status['total_capital']
-        self.assertEqual(status['active_mode'], 'fixed')
-        self.assertEqual(status['max_allowed_additional'], 6000.0)
+        self.assertEqual(status['active_mode'], 'placeholder')
+        self.assertEqual(status['effective_capital'], 100000.0)
+        self.assertEqual(status['max_allowed_additional'], 2000.0)
 
         with self.assertRaises(UserError):
-            Tx._validate_for_profit_cap(self.member_a, 6001.0, lock=False)
+            Tx._validate_for_profit_cap(self.member_a, 2001.0, lock=False)
 
-        # Fund grows by 200,000; member A has 4,800 -> percentage limit > fixed remaining (1,200)
+        # Fund grows beyond placeholder (by 200,000); member A has 1,500 -> actual capital governs
         Tx.create({
             'member_id': self.member_a.id,
             'transaction_type': 'additional_capital',
             'contribution_category': 'for_profit',
             'entry_kind': 'deposit',
             'date': date(2025, 12, 15),
-            'amount': 4800.0,
+            'amount': 1500.0,
             'state': 'paid',
         })
         Tx.create({
@@ -160,7 +161,7 @@ class TestContributionsAndProfits(TransactionCase):
             'contribution_category': 'for_profit',
             'entry_kind': 'deposit',
             'date': date(2025, 12, 15),
-            'amount': 195200.0,
+            'amount': 198500.0,
             'state': 'paid',
         })
         # Charity should NOT affect cap or for_profit_capital
@@ -175,11 +176,12 @@ class TestContributionsAndProfits(TransactionCase):
         })
 
         expected_total = round(base_total + 200000.0, 2)
-        expected_pct_remaining = round(((0.05 * expected_total) - 4800.0) / 0.95, 2)
+        expected_pct_remaining = round(((0.02 * expected_total) - 1500.0) / 0.98, 2)
         status2 = Tx._compute_member_cap_status(self.member_a, lock=False)
         self.assertEqual(status2['total_capital'], expected_total)
-        self.assertEqual(status2['member_capital'], 4800.0)
-        self.assertEqual(status2['active_mode'], 'percentage')
+        self.assertEqual(status2['member_capital'], 1500.0)
+        self.assertEqual(status2['active_mode'], 'actual')
+        self.assertEqual(status2['effective_capital'], expected_total)
         self.assertAlmostEqual(status2['max_allowed_additional'], expected_pct_remaining, places=2)
 
     def test_03_processing_fee_fulfillment_for_profit_and_charity(self):

@@ -296,7 +296,7 @@ class SaamiContributionTransaction(models.Model):
         """
         Compute cooperative total For-Profit capital, member's capital, ownership %,
         and the dynamic maximum additional For-Profit contribution allowed.
-        Enforces whichever limit is higher between fixed_max and percentage cap.
+        Evaluates Max Ownership Percentage against max(actual_total_capital, placeholder_capital).
         """
         if not member:
             raise UserError(_("Member is required to compute ownership cap status."))
@@ -306,16 +306,16 @@ class SaamiContributionTransaction(models.Model):
 
         self.env.flush_all()
         ICP = self.env['ir.config_parameter'].sudo()
-        fixed_max = float(ICP.get_param('saami.cap_fixed_amount') or 0.0)
+        placeholder_capital = float(ICP.get_param('saami.cap_fixed_amount') or 0.0)
         cap_percentage = float(ICP.get_param('saami.cap_percentage') or 0.0)
 
-        if fixed_max <= 0.0 and cap_percentage <= 0.0:
+        if placeholder_capital <= 0.0 or cap_percentage <= 0.0:
             raise UserError(_(
                 "Ownership cap settings are not configured. "
-                "Please configure Fixed Max Member Capital and/or Max Ownership Percentage in Saami Settings."
+                "Please set both Placeholder Cooperative Capital (> 0) and Max Ownership Percentage (> 0) in Saami Settings."
             ))
-        if cap_percentage < 0.0 or cap_percentage >= 100.0:
-            raise UserError(_("Max Ownership Percentage must be between 0 and 100 (exclusive of 100)."))
+        if cap_percentage >= 100.0:
+            raise UserError(_("Max Ownership Percentage must be less than 100%."))
 
         self.env.cr.execute("""
             SELECT
@@ -328,22 +328,26 @@ class SaamiContributionTransaction(models.Model):
         total_capital = float(row[0] or 0.0)
         member_capital = float(row[1] or 0.0)
 
-        remaining_fixed = max(0.0, fixed_max - member_capital) if fixed_max > 0.0 else 0.0
         pct = cap_percentage / 100.0
-        remaining_pct = max(0.0, ((pct * total_capital) - member_capital) / (1.0 - pct)) if pct > 0.0 else 0.0
+        if total_capital <= placeholder_capital:
+            active_mode = 'placeholder'
+            effective_capital = placeholder_capital
+            max_member_capital = pct * placeholder_capital
+            max_allowed_additional = round(max(0.0, max_member_capital - member_capital), 2)
+        else:
+            active_mode = 'actual'
+            effective_capital = total_capital
+            max_allowed_additional = round(max(0.0, ((pct * total_capital) - member_capital) / (1.0 - pct)), 2)
 
-        max_allowed_additional = round(max(remaining_fixed, remaining_pct), 2)
-        active_mode = 'fixed' if remaining_fixed >= remaining_pct else 'percentage'
         ownership_percentage = round((member_capital / total_capital) * 100.0, 4) if total_capital > 0.0 else 0.0
 
         return {
             'total_capital': round(total_capital, 2),
             'member_capital': round(member_capital, 2),
             'ownership_percentage': ownership_percentage,
-            'fixed_max': round(fixed_max, 2),
+            'placeholder_capital': round(placeholder_capital, 2),
+            'effective_capital': round(effective_capital, 2),
             'max_percentage': round(cap_percentage, 2),
-            'remaining_fixed': round(remaining_fixed, 2),
-            'remaining_percentage': round(remaining_pct, 2),
             'active_mode': active_mode,
             'max_allowed_additional': max_allowed_additional,
         }

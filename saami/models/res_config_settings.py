@@ -26,10 +26,11 @@ class ResConfigSettings(models.TransientModel):
 
     # Ownership Cap Policy
     saami_cap_fixed_amount = fields.Float(
-        string='Fixed Max Member Capital',
+        string='Placeholder Cooperative Capital (For-Profit)',
         config_parameter='saami.cap_fixed_amount',
-        help="Fixed maximum For-Profit share capital a single member can hold. "
-             "At runtime, the system enforces whichever is higher between this fixed limit and the percentage limit.",
+        help="Baseline/placeholder total For-Profit capital for the cooperative. "
+             "While actual For-Profit capital is below this amount, the Max Ownership Percentage "
+             "is applied to this placeholder; once actual For-Profit capital exceeds it, the actual capital is used.",
     )
     saami_cap_percentage = fields.Float(
         string='Max Ownership Percentage (%)',
